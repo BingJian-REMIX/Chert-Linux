@@ -12,7 +12,7 @@
   </UserControl.Resources>
 
   <ScrollViewer>
-    <StackPanel Margin="28,22" Spacing="16">
+    <StackPanel Margin="12" Spacing="16">
 
       <DockPanel>
         <Button Classes="modal-btn" DockPanel.Dock="Right" Content="刷新" Command="{Binding RefreshCommand}"/>

@@ -8,7 +8,7 @@
     <conv:BoolToVisibleConverter x:Key="BoolToVis"/>
   </UserControl.Resources>
 
-  <Grid Margin="18" RowDefinitions="Auto,Auto,*,Auto">
+  <Grid Margin="12" RowDefinitions="Auto,Auto,*,Auto">
 
     <!-- ===== 备份策略卡 ===== -->
     <Border Grid.Row="0" Background="{DynamicResource ControlBackground}"

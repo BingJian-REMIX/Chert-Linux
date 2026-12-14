@@ -7,7 +7,7 @@
   <UserControl.Resources>
     <conv:CountToVisibleConverter x:Key="CountToVisible"/>
   </UserControl.Resources>
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="12">
     <StackPanel Spacing="14" MaxWidth="1100" HorizontalAlignment="Left">
       <TextBlock FontSize="16" FontWeight="Bold" Foreground="{DynamicResource PrimaryForeground}"
                  Text="{Binding Source='tab.mods', Converter={StaticResource KeyToText}}"/>

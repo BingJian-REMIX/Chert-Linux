@@ -10,7 +10,7 @@
     <conv:InverseBoolToVisibilityConverter x:Key="InvBoolToVis"/>
   </UserControl.Resources>
 
-  <Grid Margin="18" RowDefinitions="Auto,Auto,Auto,*">
+  <Grid Margin="12" RowDefinitions="Auto,Auto,Auto,*">
 
     <TextBlock Grid.Row="0" Text="皮肤预览" FontSize="16" FontWeight="Bold" Margin="0,0,0,8"/>
 

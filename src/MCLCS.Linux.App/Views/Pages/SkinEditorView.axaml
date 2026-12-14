@@ -10,7 +10,7 @@
     <conv:InverseBoolToVisibilityConverter x:Key="InvBoolToVis"/>
   </UserControl.Resources>
 
-  <Grid Margin="14" ColumnDefinitions="200,*,200">
+  <Grid Margin="8" ColumnDefinitions="200,*,200">
 
     <!-- ==== 左：部位 + 工具 + 调色板 ==== -->
     <Grid Grid.Column="0">
