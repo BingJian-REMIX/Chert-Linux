@@ -6,7 +6,7 @@
   <UserControl.Resources>
     <conv:HexToBrushConverter x:Key="HexToBrush"/>
   </UserControl.Resources>
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="12">
     <StackPanel Spacing="14" MaxWidth="880" HorizontalAlignment="Left">
       <StackPanel Spacing="12">
         <TextBlock Text="主题" FontWeight="Bold"

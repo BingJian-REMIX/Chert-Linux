@@ -3,7 +3,7 @@
              xmlns:vm="clr-namespace:MCLCS.Linux.App.ViewModels"
              x:Class="MCLCS.Linux.App.Views.Pages.AboutView"
              x:DataType="vm:AboutViewModel">
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="12">
     <StackPanel Spacing="16" MaxWidth="760" HorizontalAlignment="Left">
 
       <StackPanel Spacing="10">
