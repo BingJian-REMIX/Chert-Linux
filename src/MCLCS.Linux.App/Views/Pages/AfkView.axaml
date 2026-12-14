@@ -5,7 +5,7 @@
              x:Class="MCLCS.Linux.App.Views.Pages.AfkView"
              x:DataType="vm:AfkViewModel">
 
-  <Grid Margin="18" ColumnDefinitions="*,16,240">
+  <Grid Margin="12" ColumnDefinitions="*,16,240">
 
     <!-- 左侧：动作列表 + 编辑 + 运行 -->
     <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto,Auto,Auto">
