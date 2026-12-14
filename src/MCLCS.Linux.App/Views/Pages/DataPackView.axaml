@@ -6,7 +6,7 @@
   <UserControl.Resources>
     <conv:CountToVisibleConverter x:Key="CountToVisible"/>
   </UserControl.Resources>
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="12">
     <StackPanel Spacing="16" MaxWidth="900" HorizontalAlignment="Left">
 
       <StackPanel Spacing="10">

@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:MCLCS.Linux.App.ViewModels"
              x:Class="MCLCS.Linux.App.Views.Pages.PerfView">
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="12">
     <StackPanel Spacing="14" MaxWidth="900" HorizontalAlignment="Left">
 
       <StackPanel Orientation="Horizontal" Spacing="8">
@@ -12,30 +12,30 @@
                    Foreground="{DynamicResource SecondaryForeground}"/>
       </StackPanel>
 
-      <!-- 实时指标瓦片（对齐 WPF PerfView：圆角 6 / 内边距 12 / 实底）-->
+      <!-- 实时指标瓦片（对齐 WPF PerfView：圆角 6 / 指标字号 18 / 实底）-->
       <WrapPanel Orientation="Horizontal">
         <Border Classes="tile" Width="160" Margin="0,0,12,12">
           <StackPanel>
             <TextBlock Text="CPU 占用" Foreground="{DynamicResource SecondaryForeground}"/>
-            <TextBlock FontSize="22" FontWeight="Bold" Text="{Binding Cpu, StringFormat={}{0:F0}%}"/>
+            <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Cpu, StringFormat={}{0:F0}%}"/>
           </StackPanel>
         </Border>
         <Border Classes="tile" Width="160" Margin="0,0,12,12">
           <StackPanel>
             <TextBlock Text="内存占用" Foreground="{DynamicResource SecondaryForeground}"/>
-            <TextBlock FontSize="22" FontWeight="Bold" Text="{Binding MemUsed, StringFormat={}{0:F0} MB}"/>
+            <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding MemUsed, StringFormat={}{0:F0} MB}"/>
           </StackPanel>
         </Border>
         <Border Classes="tile" Width="160" Margin="0,0,12,12">
           <StackPanel>
             <TextBlock Text="FPS" Foreground="{DynamicResource SecondaryForeground}"/>
-            <TextBlock FontSize="22" FontWeight="Bold" Text="{Binding Fps, StringFormat={}{0:F0}}"/>
+            <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Fps, StringFormat={}{0:F0}}"/>
           </StackPanel>
         </Border>
         <Border Classes="tile" Width="160" Margin="0,0,12,12">
           <StackPanel>
             <TextBlock Text="延迟" Foreground="{DynamicResource SecondaryForeground}"/>
-            <TextBlock FontSize="22" FontWeight="Bold" Text="{Binding Ping, StringFormat=已连接 {0} ms}"/>
+            <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Ping, StringFormat=已连接 {0} ms}"/>
           </StackPanel>
         </Border>
       </WrapPanel>

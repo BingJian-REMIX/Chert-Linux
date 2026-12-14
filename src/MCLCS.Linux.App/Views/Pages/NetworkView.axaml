@@ -8,7 +8,7 @@
     <conv:BoolToBrushConverter x:Key="BoolToBrush"/>
     <conv:CountToVisibleConverter x:Key="CountToVisible"/>
   </UserControl.Resources>
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="12">
     <StackPanel Spacing="16" MaxWidth="900" HorizontalAlignment="Left">
 
       <StackPanel Orientation="Horizontal" Spacing="10">
