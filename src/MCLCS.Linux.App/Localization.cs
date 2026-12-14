@@ -53,6 +53,7 @@ public static class Localization
         ["shortcut"] = "tool.shortcut.desc",
         ["afk"] = "tool.afk.desc",
         ["aichat"] = "tool.aichat.desc",
+        ["qa"] = "tool.qa.desc",
         ["serverpack"] = "tool.serverpack.desc",
         ["addserver"] = "tool.addserver.desc",
         ["achievement"] = "tool.achievement.desc",

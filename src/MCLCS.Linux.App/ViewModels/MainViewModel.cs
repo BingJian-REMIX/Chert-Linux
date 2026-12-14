@@ -446,7 +446,7 @@ public class TabItemViewModel : ObservableObject
         }
     }
 
-    /// <summary>展开态：选中 / 常驻展开（游戏页）/ 悬浮，三者任一成立即展开。</summary>
+    /// <summary>展开态：选中 / 常驻展开 / 悬浮，三者任一成立即展开（与 WPF MainTabs 对齐，当前无主标签常驻展开）。</summary>
     public bool IsExpanded => _isSelected || Def.AlwaysExpanded || _isHovered;
 
     /// <summary>
