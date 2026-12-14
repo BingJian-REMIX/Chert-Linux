@@ -107,7 +107,7 @@ public class ModrinthHashes
 }
 
 /// <summary>
-/// 详情页版本下拉的可选项：版本信息 + 该版本可直接下载的主文件。
+/// 详情页版本下拉的可选项（bug #14）：版本信息 + 该版本可直接下载的主文件。
 /// 此前 mod / 光影 / 资源包点详情直接跳转浏览器，没有页内详情也无法选择版本。
 /// </summary>
 public class ProjectVersionChoice

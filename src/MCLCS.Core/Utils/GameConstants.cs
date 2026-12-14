@@ -138,13 +138,24 @@ public static class GameConstants
     /// 仅当 downloadUrl 缺失时由 LauncherUpdater 兜底构造此处地址。最新版本信息（latest.json）本身托管在 GitHub Pages，不再依赖 CNB。</summary>
     public const string CnbReleaseBase = "https://cnb.cool/RLRS-Studio/MCLCS-Linux";
 
+    /// <summary>CNB 主仓库地址（Uri 类型），供关于页「了解仓库」超链接使用。</summary>
+    public static readonly Uri CnbRepoUri = new Uri(CnbReleaseBase);
+
+    /// <summary>RLRS Studio 官网地址（关于页「了解仓库」链接）。工作室枢纽站托管在 GitHub Pages。</summary>
+    public const string StudioSiteUrl = "https://remix-laser-raising-studio.github.io/";
+
+    /// <summary>RLRS Studio 官网地址（Uri 类型），供关于页超链接使用。</summary>
+    public static readonly Uri StudioSiteUri = new Uri(StudioSiteUrl);
+
     /// <summary>
-    /// 更新信息（latest.json）静态地址：GitHub Pages 托管的 <c>latest.json</c>
-    /// （<c>chert-launcher.github.io</c>，三端共用，GitHub Pages 走独立 CDN，通常不受 github.com 故障影响）。
+    /// 更新信息（latest.json）静态地址：工作室站 GitHub Pages 托管的 <c>latest.json</c>
+    /// （<c>remix-laser-raising-studio.github.io/RLRS-update/</c>，全生态统一更新枢纽，三端共用；
+    /// GitHub Pages 走独立 CDN，通常不受 github.com 故障影响）。
+    /// 旧地址 chert-launcher.github.io/latest.json 保留一个发版周期做兼容，本常量已指向新枢纽。
     /// 普通 HTTPS GET 即可读取，终端用户零 git 依赖；网络超时/失败即视为「已是最新」，绝不误报。
     /// 字段与解析逻辑见 <see cref="MCLCS.Core.Update.LauncherUpdater"/>。
     /// </summary>
-    public const string UpdateInfoUrl = "https://chert-launcher.github.io/latest.json";
+    public const string UpdateInfoUrl = "https://remix-laser-raising-studio.github.io/RLRS-update/latest.json";
 
     /// <summary>
     /// 本启动器平台标识，对应 chert-launcher.github.io/latest.json 中各自的平台小节键名（wpf / linux / android）。

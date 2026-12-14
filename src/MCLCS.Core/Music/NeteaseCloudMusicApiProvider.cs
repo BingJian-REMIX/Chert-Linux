@@ -70,7 +70,9 @@ public sealed class NeteaseCloudMusicApiProvider : IOnlineMusicLoginProvider
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            throw new MusicApiException("网易云 API 服务不可达：" + ex.Message);
+            var inner = ex.InnerException?.Message;
+            var detail = string.IsNullOrWhiteSpace(inner) ? ex.Message : ex.Message + " → " + inner;
+            throw new MusicApiException("网易云 API 服务不可达：" + detail, inner: ex);
         }
 
         try
@@ -248,11 +250,14 @@ public sealed class NeteaseCloudMusicApiProvider : IOnlineMusicLoginProvider
             fallback = MusicJson.Str(qData, "qrurl") ?? "";
         }
 
+        // qrimg 为空时回落 qrurl：可能是图片地址（界面直接显示），也可能是待编码文本（界面本地生成）
+        var isImage = fallback.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                      || fallback.StartsWith("http", StringComparison.OrdinalIgnoreCase);
         return new QrLoginSession
         {
             Key = key!,
-            QrDataUrl = dataUrl,
-            // 服务端没给图（老版本）时留空，由界面层直接用 qrurl 自行生成二维码
+            QrDataUrl = string.IsNullOrEmpty(dataUrl) ? (isImage ? fallback : "") : dataUrl,
+            QrContent = string.IsNullOrEmpty(dataUrl) && !isImage ? fallback : "",
             ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5)
         };
     }

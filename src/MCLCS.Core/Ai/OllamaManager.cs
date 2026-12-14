@@ -80,11 +80,48 @@ public static class OllamaManager
 {
     public const string BaseUrl = "http://127.0.0.1:11434";
 
+    /// <summary>本地部署镜像源（registry mirror）。非空时，启动 <c>ollama pull</c> / <c>ollama serve</c> 进程会注入
+    /// OLLAMA_REGISTRY 环境变量，使模型权重改从该镜像拉取。留空 = 官方源 registry.ollama.ai。
+    /// 由「设置 → AI 助手 → 本地部署 → Ollama 镜像源」写入（默认空）。
+    /// 注意：变量末尾不要带斜杠；可用性随 Ollama 版本与镜像站变化。</summary>
+    public static string? MirrorRegistryUrl { get; set; }
+
     /// <summary>安装器地址：Windows 为官方 exe，其它平台为官方安装脚本。</summary>
     public static string InstallerUrl =>
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? "https://ollama.com/download/OllamaSetup.exe"
             : "https://ollama.com/install.sh";
+
+    /// <summary>安装器镜像地址：非空时，<see cref="InstallAsync"/> 优先用该地址下载安装器（加速国内拉取），
+    /// 失败自动回退官方与 GitHub 代理。留空 = 官方优先。由「设置 → AI 助手 → 本地部署 → 安装器镜像源」写入（默认空）。
+    /// 提示：Windows 可用 GitHub 代理（如 https://ghproxy.net/https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe），
+    /// 该地址始终重定向到最新版安装器。变量末尾不要带斜杠。</summary>
+    public static string? InstallerMirrorUrl { get; set; }
+
+    /// <summary>CNB 镜像的 Ollama 安装器直链（Windows exe，始终指向 latest）。issue #5-③：默认优先从 CNB 拉取，规避 ollama.com 国内 TLS 问题。</summary>
+    private const string CnbOllamaInstallerUrl = "https://cnb.cool/hex/ollama/-/releases/latest/download/OllamaSetup.exe";
+
+    /// <summary>
+    /// 安装器候选地址（按优先级）：用户配置的镜像 → CNB 镜像 → 官方 → GitHub 代理兜底。
+    /// issue #5-①：国内直连 ollama.com 常被 TLS 重置，单源下载直接失败；
+    /// 改为逐个尝试，任一成功即停。GitHub 代理取 ollama/ollama 的 latest 资产，始终是最新版安装器。
+    /// </summary>
+    private static IEnumerable<string> InstallerCandidateUrls()
+    {
+        if (!string.IsNullOrWhiteSpace(InstallerMirrorUrl))
+            yield return InstallerMirrorUrl!;
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            yield return CnbOllamaInstallerUrl;   // issue #5-③：默认优先 CNB
+        yield return InstallerUrl;
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            // 仅 Windows exe 走 GitHub 代理；install.sh 的 GitHub 路径不同，不混用
+            const string gh = "https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe";
+            yield return "https://ghproxy.net/" + gh;
+            yield return "https://mirror.ghproxy.com/" + gh;
+            yield return "https://ghfast.top/" + gh;
+        }
+    }
 
     /// <summary>解析 `ollama --version` 输出中的版本号（如 "ollama version 0.1.2" → "0.1.2"）。</summary>
     public static string? ParseVersion(string? output)
@@ -139,30 +176,30 @@ public static class OllamaManager
         }
     }
 
-    /// <summary>判断指定模型是否已拉取（出现在 /api/tags 列表中）。</summary>
-    public static async Task<bool> IsModelPulledAsync(string tag, HttpClient? client = null)
+    /// <summary>一次列出本机 Ollama 已拉取的全部模型 tag（/api/tags 的 models[].name）。</summary>
+    public static async Task<IReadOnlyList<string>> ListInstalledTagsAsync(HttpClient? client = null)
     {
         var own = client is null;
         try
         {
             client ??= new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             using var resp = await client.GetAsync(BaseUrl + "/api/tags");
-            if (!resp.IsSuccessStatusCode) return false;
+            if (!resp.IsSuccessStatusCode) return Array.Empty<string>();
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            var tags = new List<string>();
             if (doc.RootElement.TryGetProperty("models", out var arr))
             {
                 foreach (var m in arr.EnumerateArray())
                 {
-                    if (m.TryGetProperty("name", out var n) &&
-                        string.Equals(n.GetString(), tag, StringComparison.OrdinalIgnoreCase))
-                        return true;
+                    if (m.TryGetProperty("name", out var n) && !string.IsNullOrWhiteSpace(n.GetString()))
+                        tags.Add(n.GetString()!);
                 }
             }
-            return false;
+            return tags;
         }
         catch
         {
-            return false;
+            return Array.Empty<string>();
         }
         finally
         {
@@ -170,20 +207,25 @@ public static class OllamaManager
         }
     }
 
+    /// <summary>判断指定模型是否已拉取（出现在 /api/tags 列表中）。</summary>
+    public static async Task<bool> IsModelPulledAsync(string tag, HttpClient? client = null) =>
+        (await ListInstalledTagsAsync(client)).Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
-    /// 安装 Ollama：下载安装器到临时目录并运行（静默安装），进度回报 0→1。
-    /// 取消时终止安装进程并清理临时文件。仅 Windows 提供 exe 安装器；其它平台下载脚本后由用户手动执行。
+    /// 安装 Ollama：下载安装器并运行（静默安装），进度回报 0→1。
+    /// <para>issue #5-④：未指定版本的安装包（OllamaSetup.exe 等）默认落在<b>启动器同级目录</b>
+    /// （<c>AppContext.BaseDirectory</c>），方便用户找到/复用；该目录不可写时回落 %TEMP%。
+    /// 安装完成后安装包保留（不删），下次安装可直接复用。</para>
+    /// 取消时终止安装进程。仅 Windows 提供 exe 安装器；其它平台下载脚本后由用户手动执行。
     /// </summary>
     public static async Task InstallAsync(IProgress<double>? progress, CancellationToken ct)
     {
-        var tmp = Path.Combine(Path.GetTempPath(), "mclcs_ollama_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tmp);
+        var target = Path.Combine(ResolveDownloadDir(), RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? "OllamaSetup.exe" : "install.sh");
         Process? installer = null;
         try
         {
-            var target = Path.Combine(tmp, RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                ? "OllamaSetup.exe" : "install.sh");
-            await DownloadFileAsync(InstallerUrl, target, new Progress<double>(p => progress?.Report(p * 0.95)), ct);
+            await DownloadFileAsync(InstallerCandidateUrls(), target, new Progress<double>(p => progress?.Report(p * 0.95)), ct);
             progress?.Report(0.96);
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -217,8 +259,32 @@ public static class OllamaManager
         finally
         {
             try { installer?.Kill(); } catch { }
-            try { Directory.Delete(tmp, true); } catch { }
+            // 安装包保留在启动器同级目录（issue #5-④），不再清理；仅清理未下完的残留
+            try
+            {
+                if (File.Exists(target) && new FileInfo(target).Length == 0) File.Delete(target);
+            }
+            catch { }
         }
+    }
+
+    /// <summary>未指定版本内容的默认落盘目录：启动器同级目录，不可写时回落 %TEMP%。</summary>
+    private static string ResolveDownloadDir()
+    {
+        try
+        {
+            var baseDir = AppContext.BaseDirectory;
+            if (!string.IsNullOrWhiteSpace(baseDir) && Directory.Exists(baseDir))
+            {
+                // 写探针：Program Files 等只读安装位置会抛 UnauthorizedAccessException
+                var probe = Path.Combine(baseDir, ".chert_write_probe");
+                File.WriteAllText(probe, "1");
+                File.Delete(probe);
+                return baseDir;
+            }
+        }
+        catch { /* 不可写 → 回落临时目录 */ }
+        return Path.GetTempPath();
     }
 
     /// <summary>
@@ -233,6 +299,8 @@ public static class OllamaManager
             UseShellExecute = false,
             CreateNoWindow = true
         };
+        if (!string.IsNullOrWhiteSpace(MirrorRegistryUrl))
+            psi.Environment["OLLAMA_REGISTRY"] = MirrorRegistryUrl!;
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("未找到 ollama，请先安装 Ollama");
         using (ct.Register(() =>
         {
@@ -244,9 +312,13 @@ public static class OllamaManager
             var sb = new StringBuilder();
             // 不要用 stdout.EndOfStream：它在异步方法里会触发一次同步读（CA2024），
             // 既可能阻塞线程，也会和下面的 ReadAsync 抢数据。读到 0 字节就是流结束。
-            while (!ct.IsCancellationRequested)
+            while (true)
             {
-                int read = await stdout.ReadAsync(buf, 0, 1);
+                if (ct.IsCancellationRequested) break;
+                int read;
+                try { read = await stdout.ReadAsync(buf, 0, 1); }
+                catch (OperationCanceledException) { throw; }
+                catch { break; }   // 进程被取消终止：管道关闭，读异常等同结束
                 if (read == 0) break;
                 sb.Append(buf[0]);
                 if (buf[0] == '\n')
@@ -257,6 +329,10 @@ public static class OllamaManager
                     if (frac.HasValue) progress?.Report(frac.Value);
                 }
             }
+            // 取消：杀进程后走到这里，主动抛 OperationCanceledException，
+            // 让上层（AiSettingsViewModel.PullModelAsync）走到「已取消下载」分支，
+            // 而不是误判为「已就绪」。
+            ct.ThrowIfCancellationRequested();
             if (!p.HasExited) await p.WaitForExitAsync(ct);
         }
         progress?.Report(1.0);
@@ -290,6 +366,8 @@ public static class OllamaManager
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            if (!string.IsNullOrWhiteSpace(MirrorRegistryUrl))
+                psi.Environment["OLLAMA_REGISTRY"] = MirrorRegistryUrl!;
             return Process.Start(psi);
         }
         catch
@@ -298,7 +376,29 @@ public static class OllamaManager
         }
     }
 
-    private static async Task DownloadFileAsync(string url, string dest, IProgress<double>? progress, CancellationToken ct)
+    /// <summary>下载文件：逐个尝试候选 URL，任一成功即停；全部失败则抛出最后一次异常。</summary>
+    private static async Task DownloadFileAsync(IEnumerable<string> urls, string dest, IProgress<double>? progress, CancellationToken ct)
+    {
+        Exception? last = null;
+        foreach (var url in urls)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await DownloadSingleAsync(url, dest, progress, ct);
+                return;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                last = ex;
+                try { if (File.Exists(dest)) File.Delete(dest); } catch { }
+            }
+        }
+        throw last ?? new InvalidOperationException("没有可用的下载地址");
+    }
+
+    private static async Task DownloadSingleAsync(string url, string dest, IProgress<double>? progress, CancellationToken ct)
     {
         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);

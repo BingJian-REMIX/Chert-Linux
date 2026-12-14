@@ -20,7 +20,7 @@ public class Track
     public string Title { get; set; } = "";
     public string? Artist { get; set; }
 
-    /// <summary>专辑名（从 ID3v1/v2、Vorbis Comment 读取，读不到为 null）。</summary>
+    /// <summary>专辑名（bug #10：从 ID3v1/v2、Vorbis Comment 读取，读不到为 null）。</summary>
     public string? Album { get; set; }
 
     /// <summary>时长（秒），未知为 0。</summary>
@@ -31,6 +31,27 @@ public class Track
         : TimeSpan.FromSeconds(DurationSec).ToString(DurationSec >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
 
     public string Display => string.IsNullOrWhiteSpace(Artist) ? Title : $"{Artist} - {Title}";
+
+    /// <summary>
+    /// 是否为远程音源（在线试听时 Path 里填的是 HTTP 直链，而非本地文件路径）。
+    /// <para>必须显式区分：<see cref="LoadMetadata"/> 会按本地文件去读音频标签，
+    /// 若对 URL 执行，导入列表时每一首都要做一次注定失败的 IO。</para>
+    /// </summary>
+    public bool IsRemote =>
+        Path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+        Path.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>播放列表表格的「名称」列（对齐资源管理器详细信息视图）。</summary>
+    public string FileName
+    {
+        get
+        {
+            // 在线曲目没有文件名可言：显示「在线」比显示一截 URL 可读
+            if (IsRemote) return "在线";
+            try { return System.IO.Path.GetFileName(Path); }
+            catch { return Path; }
+        }
+    }
 
     /// <summary>元数据副标题：歌手 · 专辑。</summary>
     public string MetaText
@@ -44,16 +65,7 @@ public class Track
         }
     }
 
-    /// <summary>
-    /// 是否为远程音源（在线试听时 Path 里填的是 HTTP 直链，而非本地文件路径）。
-    /// <para>必须显式区分：<see cref="LoadMetadata"/> 会按本地文件去读音频标签，
-    /// 若对 URL 执行，导入列表时每一首都要做一次注定失败的 IO。</para>
-    /// </summary>
-    public bool IsRemote =>
-        Path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-        Path.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>从音频文件读取标签信息填充本曲目。解析失败时保留已有标题（文件名）。</summary>
+    /// <summary>从音频文件读取标签信息填充本曲目（bug #10）。解析失败时保留已有标题（文件名）。</summary>
     public void LoadMetadata()
     {
         if (IsRemote) return;   // 远程直链没有本地标签可读，别做注定失败的 IO
@@ -103,7 +115,7 @@ public class MusicPlaylist
     public int Count => _tracks.Count;
     public bool IsEmpty => _tracks.Count == 0;
 
-    /// <summary>是否在导入时读取音频标签。默认开启，批量导入大目录时可关闭以提高速度。</summary>
+    /// <summary>是否在导入时读取音频标签（bug #10）。默认开启，批量导入大目录时可关闭以提高速度。</summary>
     public bool ReadMetadataOnAdd { get; set; } = true;
 
     public void Add(Track track)
@@ -142,7 +154,7 @@ public class MusicPlaylist
 
         foreach (var f in files.Where(IsSupported).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
         {
-            // 导入时读取标题/歌手/专辑/时长，列表不再只显示文件名
+            // bug #10：导入时读取标题/歌手/专辑/时长，列表不再只显示文件名
             var track = new Track { Path = f, Title = Path.GetFileNameWithoutExtension(f) };
             if (ReadMetadataOnAdd) track.LoadMetadata();
             _tracks.Add(track);

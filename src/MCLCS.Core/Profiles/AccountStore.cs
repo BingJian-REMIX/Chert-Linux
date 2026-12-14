@@ -8,81 +8,70 @@ namespace MCLCS.Core.Profiles;
 /// <summary>
 /// 一条账号记录。
 /// <para>★ 实现 <see cref="INotifyPropertyChanged"/>：本类型是**绑定列表里的实体**
-/// （设置页账号列表 / 游戏页账号下拉 / 版本列表页绑定下拉），就地改属性若不发通知，
-/// 界面会静默停在旧值 —— 集合增删会发通知，但「改属性」不会。
-/// 派生展示属性（<see cref="AuthTypeText"/> 等）同理依赖源属性通知。</para>
+/// （设置页账号列表 / 游戏页账号下拉 / 版本设置页绑定下拉），直接改属性若不发通知，
+/// 界面会静默停在旧值 —— 集合增删会发通知，但「改属性」不会。</para>
 /// </summary>
 public class AccountEntry : INotifyPropertyChanged
 {
+    private string _id = Guid.NewGuid().ToString("N");
     private string _displayName = "";
     private string _authType = "offline";
-    private string _authlibServerUrl_ = "";
-
-    [JsonPropertyName("id")]
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-
-    [JsonPropertyName("displayName")]
-    public string DisplayName
-    {
-        get => _displayName;
-        set { if (Set(ref _displayName, value)) RaiseDerived(); }
-    }
-
-    [JsonPropertyName("authType")]
-    public string AuthType
-    {
-        get => _authType;
-        set { if (Set(ref _authType, value)) RaiseDerived(); }
-    }
-
-    [JsonPropertyName("username")]
-    public string Username { get; set; } = "";
-
-    [JsonPropertyName("uuid")]
-    public string Uuid { get; set; } = "";
-
-    [JsonPropertyName("accessToken")]
-    public string AccessToken { get; set; } = "0";
-
-    [JsonPropertyName("refreshToken")]
-    public string? RefreshToken { get; set; }
-
-    [JsonPropertyName("msExpiresAt")]
-    public string? MsExpiresAt { get; set; }
-
-    [JsonPropertyName("authlibServerUrl")]
-    public string? AuthlibServerUrl
-    {
-        get => _authlibServerUrl_;
-        set { if (Set(ref _authlibServerUrl_, value ?? "")) RaiseDerived(); }
-    }
-
-    [JsonPropertyName("lastUsed")]
-    public string? LastUsed { get; set; }
-
-    [JsonPropertyName("skinUrl")]
-    public string? SkinUrl { get; set; }
+    private string _username = "";
+    private string _uuid = "";
+    private string _accessToken = "0";
+    private string? _refreshToken;
+    private string? _msExpiresAt;
+    private string? _authlibServerUrl;
+    private string? _lastUsed;
+    private string? _skinUrl;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    /// <summary>就地改属性并通知（避免各处手写 OnPropertyChanged）。</summary>
+    /// <summary>就地改属性并通知（供代码内部使用，避免手写 OnPropertyChanged）。</summary>
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
         if (EqualityComparer<T>.Default.Equals(field, value)) return false;
         field = value;
-        OnPropertyChanged(name);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        // 派生属性（AuthTypeText / ServerText 等）依赖上面这些字段，必须一并通知
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AuthTypeText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ServerHost)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SubtitleText)));
         return true;
     }
 
-    private void OnPropertyChanged(string? name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    [JsonPropertyName("id")]
+    public string Id { get => _id; set => Set(ref _id, value); }
 
-    /// <summary>源字段（登录方式 / 服务器地址）变化时，刷新依赖它的派生展示属性。</summary>
-    private void RaiseDerived()
-    {
-        OnPropertyChanged(nameof(AuthTypeText));
-        OnPropertyChanged(nameof(ServerHost));
-        OnPropertyChanged(nameof(SubtitleText));
-    }
+    [JsonPropertyName("displayName")]
+    public string DisplayName { get => _displayName; set => Set(ref _displayName, value); }
+
+    [JsonPropertyName("authType")]
+    public string AuthType { get => _authType; set => Set(ref _authType, value); }
+
+    [JsonPropertyName("username")]
+    public string Username { get => _username; set => Set(ref _username, value); }
+
+    [JsonPropertyName("uuid")]
+    public string Uuid { get => _uuid; set => Set(ref _uuid, value); }
+
+    [JsonPropertyName("accessToken")]
+    public string AccessToken { get => _accessToken; set => Set(ref _accessToken, value); }
+
+    [JsonPropertyName("refreshToken")]
+    public string? RefreshToken { get => _refreshToken; set => Set(ref _refreshToken, value); }
+
+    [JsonPropertyName("msExpiresAt")]
+    public string? MsExpiresAt { get => _msExpiresAt; set => Set(ref _msExpiresAt, value); }
+
+    [JsonPropertyName("authlibServerUrl")]
+    public string? AuthlibServerUrl { get => _authlibServerUrl; set => Set(ref _authlibServerUrl, value); }
+
+    [JsonPropertyName("lastUsed")]
+    public string? LastUsed { get => _lastUsed; set => Set(ref _lastUsed, value); }
+
+    [JsonPropertyName("skinUrl")]
+    public string? SkinUrl { get => _skinUrl; set => Set(ref _skinUrl, value); }
 
     // ===== 以下为纯派生的展示属性（不落盘，供列表显示）=====
 
@@ -109,9 +98,11 @@ public class AccountEntry : INotifyPropertyChanged
         {
             if (AuthType != "authlib" || string.IsNullOrWhiteSpace(AuthlibServerUrl)) return "";
             var u = AuthlibServerUrl.Trim();
+            // 去掉协议前缀与末尾斜杠
             if (u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) u = u["https://".Length..];
             else if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) u = u["http://".Length..];
             u = u.TrimEnd('/');
+            // 再去掉路径（Yggdrasil 常见 .../api/yggdrasil）
             var slash = u.IndexOf('/');
             if (slash > 0) u = u[..slash];
             return u;

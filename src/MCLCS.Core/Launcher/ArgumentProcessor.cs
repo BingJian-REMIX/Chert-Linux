@@ -11,7 +11,7 @@ public class LaunchOptions
     public string AccessToken { get; set; } = "0";
     public string UserType { get; set; } = "mojang";
     public string UserProperties { get; set; } = "{}";
-    public int MaxMemoryMb { get; set; } = 2048;
+    public int MaxMemoryMb { get; set; } = 4096;
     public int MinMemoryMb { get; set; } = 512;
     public bool Demo { get; set; }
     public (int Width, int Height)? Resolution { get; set; }
@@ -22,6 +22,18 @@ public class LaunchOptions
     public string? GameDir { get; set; }
     /// <summary>是否以全屏启动（注入 --fullscreen 游戏参数）。</summary>
     public bool Fullscreen { get; set; }
+
+    /// <summary>
+    /// 进入游戏时**降低**音量的幅度（0-100，单位 %）。null 表示不调整。
+    /// </summary>
+    /// <remarks>
+    /// 语义是幅度而非目标音量：实际下发的 <c>--volume</c> = 玩家当前音量 × (100 - 幅度)。
+    /// 读取玩家当前音量优先走 options.txt；读不到（文件缺失 / 损坏 / 被模组改写）时
+    /// 退化为以 100% 为基准，即「在满音量基础上按幅度降低」，行为依然符合直觉。
+    /// 用幅度表达还避免了一个陷阱：若把「目标音量」当参数，
+    /// 玩家自己调低过音量时每次启动都会被抬回去。
+    /// </remarks>
+    public int? VolumeDuckPercent { get; set; }
 }
 
 /// <summary>解析后的启动参数。</summary>

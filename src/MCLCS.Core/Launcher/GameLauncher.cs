@@ -3,8 +3,11 @@ using MCLCS.Core.Download;
 using MCLCS.Core.Models;
 using MCLCS.Core.MultiInstance;
 using MCLCS.Core.Profiles;
+using MCLCS.Core.Statistics;
 using MCLCS.Core.Toolbox;
 using MCLCS.Core.Utils;
+using MCLCS.Core.Installers;
+using System.Net.Http;
 
 namespace MCLCS.Core.Launcher;
 
@@ -35,6 +38,62 @@ public static class GameLauncher
     /// 参数为已注册到 InstanceTracker 的游戏进程。
     /// </summary>
     public static event Action<System.Diagnostics.Process, long>? GameProcessStarted;
+    public static Action<string>? GameOutputLine;
+
+    /// <summary>
+    /// 启动前补全 inheritsFrom 链上的前置原版（如 Forge 1.12.2 需要原版 1.12.2 的 client jar）。
+    /// 缺失会导致 ClasspathBuilder 静默跳过原版 jar，classpath 缺原版 → Java 启动退出码 1。
+    /// 仅对缺失的父（前置）版本调用 VanillaInstaller 补全，已齐备则跳过。
+    /// </summary>
+    private static async Task EnsureInheritedBaseAsync(string gameRoot, string versionId, ILogger? logger, CancellationToken ct, System.IProgress<double>? progress = null)
+    {
+        var current = versionId;
+        var guard = 0;
+        while (guard++ < 20)
+        {
+            var jsonPath = PathEx.VersionJsonPath(gameRoot, current);
+            if (!File.Exists(jsonPath)) break;
+            var v = VersionMerger.LoadVersion(gameRoot, current);
+            var parent = v.InheritsFrom;
+            if (string.IsNullOrEmpty(parent)) break;
+            var parentJar = PathEx.VersionJarPath(gameRoot, parent);
+            var parentJson = PathEx.VersionJsonPath(gameRoot, parent);
+            if (File.Exists(parentJar) && File.Exists(parentJson)) break;
+            try
+            {
+                LogLine(logger, gameRoot, $"前置原版 {parent} 缺失，自动下载补全 ...");
+                using var http = new HttpClient();
+                var dl = new HttpDownloader(http, logger: logger);
+                System.IProgress<(int Done, int Total)>? vp = progress is null
+                    ? null
+                    : new System.Progress<(int Done, int Total)>(t => progress.Report(t.Total > 0 ? t.Done / (double)t.Total : 0));
+                await new VanillaInstaller(gameRoot, http, dl, logger).InstallAsync(parent, vp, ct);
+                progress?.Report(1.0);
+                LogLine(logger, gameRoot, $"前置原版 {parent} 补全完成");
+            }
+            catch (Exception ex)
+            {
+                LogLine(logger, gameRoot, $"补全前置原版 {parent} 失败：{ex.Message}");
+                break;
+            }
+            current = parent;
+        }
+    }
+
+    /// <summary>统计用：该工作目录下已装 Mod 数（.jar，忽略 .disabled）。</summary>
+    private static int CountMods(string gameDir)
+    {
+        try
+        {
+            var modsDir = System.IO.Path.Combine(gameDir, "mods");
+            if (!System.IO.Directory.Exists(modsDir)) return 0;
+            return System.IO.Directory.GetFiles(modsDir, "*.jar").Length;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
 
     /// <summary>从 JVM 参数解析 -Xmx（最大堆内存，MB），用于 HUD 内存百分比显示。解析失败返回 0。</summary>
     private static long ParseMaxMemoryMb(System.Collections.Generic.IEnumerable<string> jvmArgs)
@@ -102,6 +161,35 @@ public static class GameLauncher
     }
 
     /// <summary>把一行启动器日志同时推给调用方 logger（状态栏）与磁盘日志文件（logs/mclcs_launcher.log，可在日志页查看）。</summary>
+    /// <summary>
+    /// 读玩家在 <c>options.txt</c> 里设的主音量（0-100）。
+    /// 读不到 / 损坏 / 被模组改写时返回 100（满音量），由调用方按幅度退化计算。
+    /// </summary>
+    private static double ReadCurrentVolumePercent(string gameDir)
+    {
+        try
+        {
+            var path = Path.Combine(gameDir, "options.txt");
+            if (!File.Exists(path)) return 100;
+            foreach (var raw in File.ReadLines(path))
+            {
+                var line = raw.Trim();
+                // 形如 soundCategory_master:0.8
+                if (!line.StartsWith("soundCategory_master:", StringComparison.Ordinal)) continue;
+                var val = line["soundCategory_master:".Length..].Trim();
+                if (double.TryParse(val, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var v))
+                    return Math.Clamp(v * 100.0, 0, 100);
+                return 100;
+            }
+        }
+        catch
+        {
+            // 读不到就用基准值，不影响启动
+        }
+        return 100;
+    }
+
     private static void LogLine(ILogger? logger, string gameRoot, string message)
     {
         logger?.Log(message);
@@ -127,8 +215,14 @@ public static class GameLauncher
         JavaInfo java,
         LaunchOptions options,
         ILogger? logger = null,
-        CancellationToken ct = default)
+        System.IProgress<double>? progress = null,
+        CancellationToken ct = default,
+        bool waitForExit = true)
     {
+        // 启动前确保 inheritsFrom 链上的前置原版已安装（如 Forge 1.12.2 需原版 1.12.2 的 client jar）。
+        // 缺失会导致 ClasspathBuilder 静默跳过原版 jar → classpath 缺原版 → Java 启动找不到原版类 → 退出码 1。
+        await EnsureInheritedBaseAsync(gameRoot, versionId, logger, ct, progress);
+
         var merged = VersionMerger.Merge(gameRoot, versionId);
         var nativesDir = PathEx.NativesDir(gameRoot, versionId);
         Directory.CreateDirectory(nativesDir);
@@ -165,6 +259,21 @@ public static class GameLauncher
         if (options.Fullscreen)
             resolved.GameArgs.Add("--fullscreen");
 
+        // 进入游戏自动降音量（problem3）：MC 原生 --volume 参数，优先于 options.txt。
+        //   语义是「降低幅度」：目标音量 = 玩家当前音量 × (100 - 幅度)。
+        //   读不到当前音量时以 100% 为基准退化为「满音量按幅度降低」，仍符合直觉。
+        if (options.VolumeDuckPercent is int duck && duck > 0)
+        {
+            var percent = Math.Clamp(duck, 0, 100);
+            var current = ReadCurrentVolumePercent(gameDir);
+            var target = (int)Math.Round(current * (100 - percent) / 100.0);
+            target = Math.Clamp(target, 0, 100);
+            resolved.GameArgs.Add("--volume");
+            resolved.GameArgs.Add(target.ToString());
+            LogLine(logger, gameRoot,
+                $"按设置降低游戏音量 {percent}%：{current:F0}% → {target}%");
+        }
+
         // 解压原生库
         var natives = ClasspathBuilder.GetNativeEntries(gameRoot, merged, nativesDir);
         ClasspathBuilder.ExtractNatives(natives);
@@ -173,7 +282,9 @@ public static class GameLauncher
         {
             FileName = java.JavaExe,
             UseShellExecute = false,
-            CreateNoWindow = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
             WorkingDirectory = gameDir
         };
 
@@ -188,9 +299,16 @@ public static class GameLauncher
         var cmdLine = string.Join(" ", psi.ArgumentList.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
         LogLine(logger, gameRoot, $"启动命令：{psi.FileName} {cmdLine}");
 
-        using var proc = Process.Start(psi)
+        // bug #3-①：记录启动前已有的崩溃报告，启动后只认本次启动新增的，避免误检陈旧报告（如 2022 年旧档）
+        var preCrashReports = new HashSet<string>(CrashDetector.FindAllCrashReports(gameDir), StringComparer.OrdinalIgnoreCase);
+
+        var proc = Process.Start(psi)
             ?? throw new InvalidOperationException("无法启动游戏进程");
 
+        proc.OutputDataReceived += (_, e) => { if (e.Data is not null) GameOutputLine?.Invoke(e.Data); };
+        proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) GameOutputLine?.Invoke(e.Data); };
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
         InstanceTracker.Register(proc.Id, versionId);
 
         // bug #28：进程已就绪，通知上层触发 HUD 叠加层（覆盖全部启动路径，无 1.5s 竞态）。
@@ -198,39 +316,89 @@ public static class GameLauncher
         var maxMemoryMb = ParseMaxMemoryMb(resolved.JvmArgs);
         GameProcessStarted?.Invoke(proc, maxMemoryMb);
 
-        await proc.WaitForExitAsync(ct);
-        var exitCode = proc.ExitCode;
+        // ★ issue #5-⑤：统计写入接入启动链路（此前 PlaytimeTracker.RecordLaunch /
+        //   RecordPlayMinutes / SessionLog.Append 在 src/ 全部零调用，主页/年报都在读却没人写）。
+        //   挂在 GameLauncher 一处即可覆盖全部入口（首页/版本列表/游戏详情/热键/联机/崩溃恢复/多实例）。
+        int sessionPid;
+        try { sessionPid = proc.Id; } catch { sessionPid = 0; }
+        var sessionModCount = CountMods(gameDir);
+        try { PlaytimeTracker.RecordLaunch(gameRoot, versionId, sessionModCount, sessionPid); }
+        catch { /* 统计失败不得阻塞启动 */ }
 
-        // 隔离版本的崩溃报告落在自己的工作目录下
-        var crash = CrashDetector.FindLatestCrashReport(gameDir);
-        if (crash is not null)
-            LogLine(logger, gameRoot, $"检测到崩溃报告：{crash}（退出码 {exitCode}）");
-        else
-            LogLine(logger, gameRoot, $"游戏进程已退出（退出码 {exitCode}），未检测到崩溃报告。");
-
-        var result = new LaunchResult { ExitCode = exitCode, CrashReportPath = crash };
-
-        // 崩溃时自动分析并规划修复方案（离线、非破坏性路径）
-        if (crash is not null)
+        // ★ waitForExit = false 时**只启动、不等退出**（problem3 多实例）：
+        //   游戏进程交给上层自行跟踪（InstanceTracker / 跨进程扫描），本方法立刻返回，
+        //   调用方的 AsyncRelayCommand 随即释放 _isRunning → 启动按钮恢复可点，
+        //   用户可以接着再开一个实例。
+        //   此时**不产出 LaunchResult 的崩溃分析部分** —— 那需要进程退出才能判定，
+        //   所以只有真正需要分析崩溃的入口（LaunchCoordinator / 崩溃恢复）才用默认 true。
+        if (!waitForExit)
         {
-            try
+            LogLine(logger, gameRoot, $"游戏进程已启动（pid={proc.Id}），本次不等待退出（多实例模式）");
+            // 注意：多实例路径**不释放** proc —— HUD/性能监控需持续读取内存/CPU，
+            // 进程对象由上层（HUD 退出检测 / 跨进程扫描）负责最终释放，避免提前 Dispose 后读属性抛异常。
+            // 统计仍要在退出时收口：后台等进程结束补记时长/崩溃（只读 proc，不 Dispose）。
+            _ = Task.Run(async () =>
             {
-                var text = await File.ReadAllTextAsync(crash, ct);
-                var analysis = CrashAnalyzer.Analyze(text);
-                analysis.RawReport = text;
-                var profile = ProfileStore.Load(gameRoot);
-                var plan = CrashRepairEngine.BuildPlan(analysis, profile, java, gameRoot, versionId);
-                result.Analysis = analysis;
-                result.RepairPlan = plan;
-                LogLine(logger, gameRoot, $"崩溃类别：{analysis.Category}，可自动修复：{plan.CanRepair}（{plan.Strategy}）");
-            }
-            catch (Exception ex)
-            {
-                LogLine(logger, gameRoot, $"崩溃分析失败：{ex.Message}");
-            }
+                try
+                {
+                    await proc.WaitForExitAsync(CancellationToken.None);
+                    var crashed = CrashDetector.FindLatestCrashReport(gameDir, preCrashReports) is not null;
+                    PlaytimeTracker.RecordSessionEnd(gameRoot, sessionPid, crashed, versionId, sessionModCount);
+                }
+                catch { /* 统计失败不得影响游戏 */ }
+            });
+            return new LaunchResult();
         }
 
-        return result;
+        try
+        {
+            await proc.WaitForExitAsync(ct);
+            var exitCode = proc.ExitCode;
+
+            // 隔离版本的崩溃报告落在自己的工作目录下
+            var crash = CrashDetector.FindLatestCrashReport(gameDir, preCrashReports);
+            if (crash is not null)
+                LogLine(logger, gameRoot, $"检测到崩溃报告：{crash}（退出码 {exitCode}）");
+            else
+                LogLine(logger, gameRoot, $"游戏进程已退出（退出码 {exitCode}），未检测到崩溃报告。");
+
+            // ★ issue #5-⑤：收口会话 —— 时长 / 崩溃次数 / 会话流水（年度报告数据源）
+            try
+            {
+                PlaytimeTracker.RecordSessionEnd(gameRoot, sessionPid, crash is not null, versionId, sessionModCount);
+            }
+            catch { /* 统计失败不得阻塞 */ }
+
+            var result = new LaunchResult { ExitCode = exitCode, CrashReportPath = crash };
+
+            // 崩溃时自动分析并规划修复方案（离线、非破坏性路径）
+            if (crash is not null)
+            {
+                try
+                {
+                    var text = await File.ReadAllTextAsync(crash, ct);
+                    var analysis = CrashAnalyzer.Analyze(text);
+                    analysis.RawReport = text;
+                    var profile = ProfileStore.Load(gameRoot);
+                    var plan = CrashRepairEngine.BuildPlan(analysis, profile, java, gameRoot, versionId);
+                    result.Analysis = analysis;
+                    result.RepairPlan = plan;
+                    LogLine(logger, gameRoot, $"崩溃类别：{analysis.Category}，可自动修复：{plan.CanRepair}（{plan.Strategy}）");
+                }
+                catch (Exception ex)
+                {
+                    LogLine(logger, gameRoot, $"崩溃分析失败：{ex.Message}");
+                }
+            }
+
+            return result;
+        }
+        finally
+        {
+            // 仅等待退出的入口（崩溃分析/恢复）在此释放进程对象；
+            // 多实例路径已在上方提前 return，不会走到这里，进程保持存活供 HUD 读取。
+            proc.Dispose();
+        }
     }
 
     /// <summary>

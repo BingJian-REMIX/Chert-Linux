@@ -5,6 +5,11 @@ using System.Text.Json.Serialization;
 
 namespace MCLCS.Core.Toolbox;
 
+/// <summary>
+/// 文件变更检测的**目录语义**：本类的每个方法都只接受「要查哪个目录」，
+/// 本身不含版本概念 —— 调用方需先用 <see cref="WatchDirFor"/> 按版本隔离规则
+/// 解析出正确目录再传入。
+/// </summary>
 /// <summary>快照中的单个文件。</summary>
 public class FileSnapshotEntry
 {

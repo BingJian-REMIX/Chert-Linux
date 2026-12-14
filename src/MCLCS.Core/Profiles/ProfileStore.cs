@@ -17,8 +17,8 @@ public static class ProfileStore
         {
             var json = File.ReadAllText(path);
             var p = JsonSerializer.Deserialize<LauncherProfile>(json) ?? new LauncherProfile();
-            // 音乐客户端设置容错：配置可能被手改/来自旧版本，宽限期钳制到 0–30、
-            // 非法歌词固定方式回退默认，避免脏值渗进业务逻辑（对齐 WPF）。
+            // 配置可能被手改 / 来自旧版本 / 跨设备同步：宽限期钳制 0–30、非法枚举回退默认，
+            // 免得「9999 分钟」或非法歌词行数渗进业务逻辑。
             p.MusicClient = (p.MusicClient ?? new MusicClientPrefs()).Normalized();
             p.MusicApi = (p.MusicApi ?? new MusicApiPrefs()).Normalized();
             return p;

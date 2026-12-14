@@ -155,6 +155,8 @@ public static class Sidebar
     public static IReadOnlyList<SidebarItem> Toolbox { get; } = new List<SidebarItem>
     {
         // 诊断与排障
+        // 使用指南 Q&A（对齐 WPF v2.6+ a6d0ed5）
+        new("qa",         "tool.qa",         "recommend", -1, "tool.group.qa"),
         new("log",        "tool.log",        "log",       0, "tool.group.diag"),
         new("crash",      "tool.crash",      "bug",       1, "tool.group.diag"),
         new("perf",       "tool.perf",       "perf",      2, "tool.group.diag"),

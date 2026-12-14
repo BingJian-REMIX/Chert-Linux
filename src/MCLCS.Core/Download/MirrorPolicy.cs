@@ -156,14 +156,26 @@ public static class MirrorPolicy
                 await using var fs = new FileStream(tempPath,
                     resumed ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None);
 
-                var buffer = new byte[8192];
-                long read = 0;
-                int n;
-                while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+                // 缓冲走 ArrayPool：并发下载时不再每个任务各占一份 8KB，而是按需租还、复用池内块。
+                // 大小提到 80KB（流拷贝的常用块），减少大规模下载的 Read/Write 次数。
+                var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(81920);
+                try
                 {
-                    await fs.WriteAsync(buffer.AsMemory(0, n), ct);
-                    read += n;
-                    if (total > 0) progress?.Report((double)(start + read) / total);
+                    long read = 0;
+                    int n;
+                    while ((n = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
+                    {
+                        await fs.WriteAsync(buffer.AsMemory(0, n), ct);
+                        read += n;
+                        if (total > 0) progress?.Report((double)(start + read) / total);
+
+                        // 清单 #67：全局限速（0 = 不限速），按读取量记账并在超限时让出时间片
+                        await DownloadSpeedLimiter.ThrottleAsync(n, ct);
+                    }
+                }
+                finally
+                {
+                    System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
                 }
                 return;
             }
@@ -190,14 +202,24 @@ public static class MirrorPolicy
                 var total = resp.Content.Headers.ContentLength ?? -1L;
                 await using var stream = await resp.Content.ReadAsStreamAsync(ct);
                 using var ms = new MemoryStream();
-                var buffer = new byte[8192];
-                long read = 0;
-                int n;
-                while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+                var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(81920);
+                try
                 {
-                    await ms.WriteAsync(buffer.AsMemory(0, n), ct);
-                    read += n;
-                    if (total > 0) progress?.Report((double)read / total);
+                    long read = 0;
+                    int n;
+                    while ((n = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
+                    {
+                        await ms.WriteAsync(buffer.AsMemory(0, n), ct);
+                        read += n;
+                        if (total > 0) progress?.Report((double)read / total);
+
+                        // 清单 #67：全局限速（0 = 不限速），按读取量记账并在超限时让出时间片
+                        await DownloadSpeedLimiter.ThrottleAsync(n, ct);
+                    }
+                }
+                finally
+                {
+                    System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
                 }
                 return ms.ToArray();
             }

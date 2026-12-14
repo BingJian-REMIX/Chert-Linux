@@ -76,10 +76,15 @@ public static class CrashRepairEngine
     private static bool TryBuildModRepair(CrashRepairPlan plan, LauncherProfile profile,
         string gameRoot, string? versionId)
     {
+        // ★ issue #5-②：崩溃修复的 Mod 扫描必须查**该版本实际工作目录** ——
+        //   隔离版的 mods 在 versions/<id>/mods，此前一律扫共享位置，
+        //   要么漏报要么把别人的 mod 张冠李戴。
+        var effectiveDir = VersionIsolation.GameDirFor(gameRoot, versionId ?? "");
+
         List<DependencyCheckResult> results;
         try
         {
-            results = ModManager.ScanDependencies(gameRoot);
+            results = ModManager.ScanDependencies(effectiveDir);
         }
         catch
         {
@@ -90,7 +95,7 @@ public static class CrashRepairEngine
         var conflictResults = results.Where(r => r.Conflicts.Count > 0).ToList();
         if (conflictResults.Count > 0)
         {
-            BuildConflictPlan(plan, conflictResults, gameRoot);
+            BuildConflictPlan(plan, conflictResults, effectiveDir);
             return true;
         }
 
@@ -258,6 +263,8 @@ public static class CrashRepairEngine
         plan.CanRepair = true;
         plan.Strategy = RepairStrategy.SwitchJava;
         plan.RequiredJavaMajor = required;
+        // 轮换兜底：把本次实际使用的 Java 带给 ApplyRepairAsync，供其从候选里排除
+        plan.FailedJavaPath = currentJava?.JavaExe;
         plan.Title = "切换到兼容的 Java";
         plan.Description =
             $"游戏/模组要求 Java {required} 或以上，将自动选择或下载安装匹配的 Java。仅影响启动器使用的 Java，不修改游戏文件。";

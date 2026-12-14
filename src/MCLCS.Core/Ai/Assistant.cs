@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -33,11 +34,43 @@ public class AiConfig
     public bool CrashInterpret { get; set; } = true;
     public bool RecommendReason { get; set; } = true;
     public bool ModTranslate { get; set; } = true;
+    /// <summary>
+    /// 智谱 GLM 的思考模式开关，<b>默认关闭</b>。
+    /// <para>实测：Flash 系列开启思考时 reasoning_tokens 会把 max_tokens 吃光，正文返回空串
+    /// （64 token 全用于思考、content 为空、耗时 35s）。关闭后同一请求 2.2s 返回。</para>
+    /// </summary>
+    public bool ThinkingEnabled { get; set; }
+    /// <summary>
+    /// 本地部署的 Ollama 镜像源（registry mirror），对应 ollama 的 <c>OLLAMA_REGISTRY</c> 环境变量。
+    /// <para>issue #5 新增：默认 = 魔搭 ModelScope 镜像 <c>https://modelscope.cn/api/v1/models/ollama</c>，
+    /// 三模型（qwen2.5-coder / internlm2 / phi3.5）默认走魔搭拉取，国内速度远快于官方源。
+    /// 清空 = 改用官方源 <c>registry.ollama.ai</c>；填写其它地址则覆盖默认值。</para>
+    /// 启动 <c>ollama pull</c> / <c>ollama serve</c> 时注入该环境变量，使模型权重改从该镜像拉取。
+    /// 注意：镜像可用性随版本变化，建议先在轻量模型上试拉验证速度；变量末尾不要带斜杠。
+    /// </summary>
+    public string? OllamaMirrorUrl { get; set; } = "https://modelscope.cn/api/v1/models/ollama";
+
+    /// <summary>
+    /// 安装器下载镜像源：非空时，Ollama 安装流程改用该地址下载安装器（加速国内拉取，绕过 ollama.com 直连）。
+    /// 留空 = 使用官方安装器地址。对应 <c>OllamaManager.InstallerMirrorUrl</c>。
+    /// 提示：Windows 可填 GitHub 代理（如 https://ghproxy.net/https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe），
+    /// 该地址始终重定向到最新版安装器；变量末尾不要带斜杠。
+    /// </summary>
+    public string? OllamaInstallerMirrorUrl { get; set; }
 }
 
 /// <summary>一条对话消息。role 为 system / user / assistant —— 与 OpenAI 兼容接口、Ollama /api/chat 同名同义。</summary>
 public sealed record AiChatMessage(string Role, string Content)
 {
+    /// <summary>role=tool 时对应上一次 assistant 的 tool_call id（OpenAI 协议要求回传）。</summary>
+    public string? ToolCallId { get; init; }
+
+    /// <summary>role=tool 时 Ollama 协议用 tool_name 关联，不认 tool_call_id。</summary>
+    public string? ToolName { get; init; }
+
+    /// <summary>role=assistant 且发起过工具调用时，带回这些调用以便下一轮请求原样回灌。</summary>
+    public IReadOnlyList<AiToolCall>? ToolCalls { get; init; }
+
     public static AiChatMessage System(string content) => new("system", content);
     public static AiChatMessage User(string content) => new("user", content);
     public static AiChatMessage Assistant(string content) => new("assistant", content);
@@ -48,6 +81,12 @@ public sealed record AiChatMessage(string Role, string Content)
 /// <para>关键在 <see cref="FromAi"/>：模型不可用 / 相应能力开关被关掉时，各功能都会静默回退到本地启发式或原文，
 /// 返回值和「AI 真的说了一段话」长得一模一样。调用方必须靠这个字段区分，否则会把「原文」当成「翻译完成」告诉用户。</para>
 /// </summary>
+/// <summary>一轮模型回复：正文 + 它想调用的工具（可能为空）。</summary>
+public sealed record AiTurn(string Text, IReadOnlyList<AiToolCall> ToolCalls)
+{
+    public bool HasToolCalls => ToolCalls is { Count: > 0 };
+}
+
 public sealed class AiResult
 {
     public string Text { get; init; } = "";
@@ -295,13 +334,14 @@ public static class Assistant
     {
         if (string.IsNullOrWhiteSpace(Config.Endpoint)) return null;
 
-        var body = new
-        {
-            model = Config.Model,
-            messages = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
-            temperature
-        };
-        var json = JsonSerializer.Serialize(body);
+        var sb = new StringBuilder();
+        sb.Append("{\"model\":").Append(JsonSerializer.Serialize(Config.Model));
+        sb.Append(",\"temperature\":").Append(temperature.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        sb.Append(",\"messages\":").Append(JsonSerializer.Serialize(
+            messages.Select(m => new { role = m.Role, content = m.Content }).ToArray()));
+        AppendThinking(sb);
+        sb.Append('}');
+        var json = sb.ToString();
 
         var key = RevealApiKey();
         var raw = await PostAsync(Config.Endpoint, json,
@@ -348,20 +388,538 @@ public static class Assistant
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         linked.CancelAfter(timeout);
+
+        for (var attempt = 0; ; attempt++)
+        {
+            linked.CancelAfter(timeout);
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, url);
+                req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                if (!string.IsNullOrEmpty(authorization))
+                    req.Headers.TryAddWithoutValidation("Authorization", authorization);
+
+                using var resp = await Shared.Value.SendAsync(req, linked.Token).ConfigureAwait(false);
+                if (resp.IsSuccessStatusCode)
+                    return await resp.Content.ReadAsStringAsync(linked.Token).ConfigureAwait(false);
+
+                if (attempt >= RetryDelaysMs.Length || !IsRetryable(resp.StatusCode)) return null;
+                await Task.Delay(RetryDelay(resp, attempt), linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch
+            {
+                if (attempt >= RetryDelaysMs.Length) return null;
+                try { await Task.Delay(RetryDelaysMs[attempt], ct).ConfigureAwait(false); }
+                catch { return null; }
+            }
+        }
+    }
+
+    // ===== 带工具的单轮对话（Agent 循环由上层编排）=====
+
+    /// <summary>发一轮对话，允许模型请求工具。返回正文与工具调用；网络/配置失败返回 null。</summary>
+    public static async Task<AiTurn?> ChatTurnAsync(
+        IReadOnlyList<AiChatMessage> history,
+        string? system,
+        IReadOnlyList<AiToolSpec>? tools,
+        double temperature = 0.3,
+        CancellationToken ct = default)
+    {
+        if (history is null || history.Count == 0) return new AiTurn("", Array.Empty<AiToolCall>());
+        if (!Config.Enabled) return null;
+
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, url);
-            req.Content = new StringContent(json, Encoding.UTF8, "application/json");
-            if (!string.IsNullOrEmpty(authorization))
-                req.Headers.TryAddWithoutValidation("Authorization", authorization);
+            return Config.Mode == AiMode.External
+                ? await ExternalTurnAsync(history, system, tools, temperature, ct).ConfigureAwait(false)
+                : await OllamaTurnAsync(history, system, tools, temperature, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { return null; }
+        catch { return null; }
+    }
 
-            using var resp = await Shared.Value.SendAsync(req, linked.Token).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode) return null;
-            return await resp.Content.ReadAsStringAsync(linked.Token).ConfigureAwait(false);
-        }
-        catch
+    /// <summary>
+    /// 消息序列化。<paramref name="ollama"/> 为真时按 Ollama 的约定输出：
+    /// tool 消息用 <c>tool_name</c> 关联（不是 tool_call_id），assistant 的 tool_calls 无 id、
+    /// arguments 是对象而不是 JSON 字符串。两家字段不通用，混发会被服务端拒绝。
+    /// </summary>
+    private static string MessagesJson(IReadOnlyList<AiChatMessage> history, string? system, bool ollama = false)
+    {
+        var list = new List<object>(history.Count + 1);
+        if (!string.IsNullOrWhiteSpace(system))
+            list.Add(new { role = "system", content = system });
+
+        foreach (var m in history)
         {
-            return null;
+            if (m.Role == "tool")
+                list.Add(ollama
+                    ? new { role = "tool", content = m.Content, tool_name = m.ToolName ?? "" }
+                    : (object)new { role = "tool", tool_call_id = m.ToolCallId ?? "", content = m.Content });
+            else if (m.ToolCalls is { Count: > 0 })
+                list.Add(ollama
+                    ? new
+                    {
+                        role = "assistant",
+                        content = m.Content,
+                        tool_calls = m.ToolCalls.Select(tc => new
+                        {
+                            function = new
+                            {
+                                name = tc.Name,
+                                arguments = JsonSerializer.Deserialize<JsonElement>(
+                                    string.IsNullOrWhiteSpace(tc.ArgumentsJson) ? "{}" : tc.ArgumentsJson),
+                            },
+                        }).ToArray(),
+                    }
+                    : (object)new
+                    {
+                        role = "assistant",
+                        content = m.Content,
+                        tool_calls = m.ToolCalls.Select(tc => new
+                        {
+                            id = tc.Id,
+                            type = "function",
+                            function = new { name = tc.Name, arguments = tc.ArgumentsJson },
+                        }).ToArray(),
+                    });
+            else
+                list.Add(new { role = m.Role, content = m.Content });
         }
+        return JsonSerializer.Serialize(list);
+    }
+
+    private static string ToolsJson(IReadOnlyList<AiToolSpec> tools) =>
+        JsonSerializer.Serialize(tools.Select(t => new
+        {
+            type = "function",
+            function = new
+            {
+                name = t.Name,
+                description = t.Description,
+                parameters = JsonSerializer.Deserialize<JsonElement>(t.ParametersJson),
+            },
+        }));
+
+    private static async Task<AiTurn?> ExternalTurnAsync(
+        IReadOnlyList<AiChatMessage> history, string? system,
+        IReadOnlyList<AiToolSpec>? tools, double temperature, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(Config.Endpoint)) return null;
+
+        var sb = new StringBuilder();
+        sb.Append("{\"model\":").Append(JsonSerializer.Serialize(Config.Model));
+        sb.Append(",\"temperature\":").Append(temperature.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        sb.Append(",\"messages\":").Append(MessagesJson(history, system));
+        if (tools is { Count: > 0 })
+        {
+            sb.Append(",\"tools\":").Append(ToolsJson(tools));
+            sb.Append(",\"tool_choice\":\"auto\"");
+        }
+        AppendThinking(sb);
+        sb.Append('}');
+
+        var key = RevealApiKey();
+        var raw = await PostAsync(Config.Endpoint, sb.ToString(),
+            string.IsNullOrEmpty(key) ? null : "Bearer " + key,
+            TimeSpan.FromSeconds(120), ct).ConfigureAwait(false);
+        if (raw is null) return null;
+
+        using var doc = JsonDocument.Parse(raw);
+        if (!doc.RootElement.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0)
+            return null;
+
+        var msg = choices[0].GetProperty("message");
+        var text = msg.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String
+            ? (c.GetString() ?? "") : "";
+
+        var calls = new List<AiToolCall>();
+        if (msg.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var tc in tcs.EnumerateArray())
+            {
+                var id = tc.TryGetProperty("id", out var idv) ? (idv.GetString() ?? "") : "";
+                if (!tc.TryGetProperty("function", out var fn)) continue;
+                var name = fn.TryGetProperty("name", out var nv) ? (nv.GetString() ?? "") : "";
+                var argsRaw = fn.TryGetProperty("arguments", out var av)
+                    ? (av.ValueKind == JsonValueKind.String ? (av.GetString() ?? "{}") : av.GetRawText())
+                    : "{}";
+                calls.Add(new AiToolCall(id, name, argsRaw));
+            }
+        }
+        return new AiTurn(text, calls);
+    }
+
+    private static async Task<AiTurn?> OllamaTurnAsync(
+        IReadOnlyList<AiChatMessage> history, string? system,
+        IReadOnlyList<AiToolSpec>? tools, double temperature, CancellationToken ct)
+    {
+        var tag = string.IsNullOrEmpty(Config.SelectedLocalModel) ? OllamaModels.Default.OllamaTag : Config.SelectedLocalModel;
+
+        var sb = new StringBuilder();
+        sb.Append("{\"model\":").Append(JsonSerializer.Serialize(tag));
+        sb.Append(",\"stream\":false");
+        sb.Append(",\"messages\":").Append(MessagesJson(history, system, ollama: true));
+        sb.Append(",\"options\":{\"temperature\":")
+          .Append(temperature.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+        if (tools is { Count: > 0 })
+            sb.Append(",\"tools\":").Append(ToolsJson(tools));
+        sb.Append('}');
+
+        var raw = await PostAsync(OllamaManager.BaseUrl + "/api/chat", sb.ToString(),
+            null, TimeSpan.FromSeconds(120), ct).ConfigureAwait(false);
+        if (raw is null) return null;
+
+        using var doc = JsonDocument.Parse(raw);
+        if (!doc.RootElement.TryGetProperty("message", out var msg)) return null;
+
+        var text = msg.TryGetProperty("content", out var c) ? (c.GetString() ?? "") : "";
+        var calls = new List<AiToolCall>();
+        if (msg.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
+        {
+            var i = 0;
+            foreach (var tc in tcs.EnumerateArray())
+            {
+                if (!tc.TryGetProperty("function", out var fn)) continue;
+                var name = fn.TryGetProperty("name", out var nv) ? (nv.GetString() ?? "") : "";
+                // Ollama 的 arguments 是对象，统一转 JSON 字符串交给执行器
+                var argsRaw = fn.TryGetProperty("arguments", out var av) ? av.GetRawText() : "{}";
+                calls.Add(new AiToolCall("call_" + (++i), name, argsRaw));
+            }
+        }
+
+        // 小模型把工具调用写成正文的情况
+        if (calls.Count == 0)
+        {
+            var fallback = TryExtractToolCall(text);
+            if (fallback is not null) return new AiTurn("", new[] { fallback });
+        }
+        return new AiTurn(text, calls);
+    }
+
+
+    /// <summary>
+    /// 文本兜底：小模型（如 qwen2.5-coder-3b）不会走原生 tool_calls，而是把调用当 JSON 正文吐出来。
+    /// 这里把「```json {name, arguments} ```」还原成一次工具调用，免得整条链路只在外部 API 上可用。
+    /// 只认 <see cref="AiTools.IsKnown"/> 里的工具名，模型瞎编的名字不会被当成调用。
+    /// </summary>
+    private static AiToolCall? TryExtractToolCall(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 4000) return null;
+
+        var s = text.Replace("```json", "").Replace("```", "").Trim();
+        var start = s.IndexOf('{');
+        if (start < 0) return null;
+
+        var depth = 0;
+        var end = -1;
+        for (var i = start; i < s.Length; i++)
+        {
+            if (s[i] == '{') depth++;
+            else if (s[i] == '}')
+            {
+                depth--;
+                if (depth == 0) { end = i; break; }
+            }
+        }
+        if (end < 0) return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(s[start..(end + 1)]);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+
+            string? name = null;
+            foreach (var key in new[] { "name", "tool", "action", "function" })
+            {
+                if (root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String)
+                {
+                    name = v.GetString();
+                    if (!string.IsNullOrWhiteSpace(name)) break;
+                }
+            }
+            if (string.IsNullOrWhiteSpace(name) || !AiTools.IsKnown(name)) return null;
+
+            var args = "{}";
+            foreach (var key in new[] { "arguments", "args", "parameters", "input" })
+            {
+                if (!root.TryGetProperty(key, out var a)) continue;
+                args = a.ValueKind == JsonValueKind.String ? (a.GetString() ?? "{}") : a.GetRawText();
+                break;
+            }
+            return new AiToolCall("call_txt_1", name, args);
+        }
+        catch { return null; }
+    }
+
+    // ===== 流式单轮（内容边生成边回调，工具调用在结束时一次性给出）=====
+
+    /// <summary>
+    /// 流式发一轮。文本增量通过 <paramref name="onDelta"/> 实时回调；
+    /// 工具调用（若有）在流结束后随 <see cref="AiTurn"/> 一起返回。
+    /// <para>OpenAI 用 SSE（<c>data: {...}</c>，delta.tool_calls 按 index 分片拼装）；
+    /// Ollama 用 NDJSON（每行一个 JSON，tool_calls 只在收尾包里）。</para>
+    /// </summary>
+    public static async Task<AiTurn?> ChatTurnStreamAsync(
+        IReadOnlyList<AiChatMessage> history,
+        string? system,
+        IReadOnlyList<AiToolSpec>? tools,
+        Action<string>? onDelta,
+        double temperature = 0.3,
+        CancellationToken ct = default)
+    {
+        if (history is null || history.Count == 0) return new AiTurn("", Array.Empty<AiToolCall>());
+        if (!Config.Enabled) return null;
+
+        try
+        {
+            return Config.Mode == AiMode.External
+                ? await ExternalStreamAsync(history, system, tools, onDelta, temperature, ct).ConfigureAwait(false)
+                : await OllamaStreamAsync(history, system, tools, onDelta, temperature, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { return null; }
+        catch { return null; }
+    }
+
+    private static async Task<HttpResponseMessage?> PostStreamAsync(
+        string url, string json, string? authorization, TimeSpan timeout, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        for (var attempt = 0; ; attempt++)
+        {
+            linked.CancelAfter(timeout);
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, url);
+                req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                if (!string.IsNullOrEmpty(authorization))
+                    req.Headers.TryAddWithoutValidation("Authorization", authorization);
+
+                var resp = await Shared.Value
+                    .SendAsync(req, HttpCompletionOption.ResponseHeadersRead, linked.Token)
+                    .ConfigureAwait(false);
+
+                // 失败响应交给调用方判断前先重试，避免流式场景把 429 当"无回复"
+                if (resp.IsSuccessStatusCode || attempt >= RetryDelaysMs.Length || !IsRetryable(resp.StatusCode))
+                    return resp;
+
+                var delay = RetryDelay(resp, attempt);
+                resp.Dispose();
+                await Task.Delay(delay, linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch
+            {
+                if (attempt >= RetryDelaysMs.Length) return null;
+                try { await Task.Delay(RetryDelaysMs[attempt], ct).ConfigureAwait(false); }
+                catch { return null; }
+            }
+        }
+    }
+
+    // 免费档模型（智谱 Flash 系列）429 极频繁：实测 15 次请求有 7 次被拒，必须退避重试
+    private static readonly int[] RetryDelaysMs = { 2000, 5000, 10000, 20000 };
+
+    /// <summary>限流与网关抖动可重试；其余 4xx 是请求本身的问题，重试没有意义。</summary>
+    private static bool IsRetryable(System.Net.HttpStatusCode code) =>
+        code == System.Net.HttpStatusCode.TooManyRequests || (int)code >= 500;
+
+    private static TimeSpan RetryDelay(HttpResponseMessage resp, int attempt)
+    {
+        var retryAfter = resp.Headers.RetryAfter;
+        if (retryAfter?.Delta is { } d && d > TimeSpan.Zero && d <= TimeSpan.FromSeconds(30)) return d;
+        return TimeSpan.FromMilliseconds(RetryDelaysMs[attempt]);
+    }
+
+    /// <summary>是否为智谱端点。只有它认 thinking 参数，别家带上会 400。</summary>
+    private static bool IsZhipuEndpoint() =>
+        Config.Endpoint.Contains("bigmodel.cn", StringComparison.OrdinalIgnoreCase)
+        || Config.Endpoint.Contains("z.ai", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>智谱端点按配置关闭思考，避免 reasoning_tokens 吃光 max_tokens。</summary>
+    private static void AppendThinking(StringBuilder sb)
+    {
+        if (!Config.ThinkingEnabled && IsZhipuEndpoint())
+            sb.Append(",\"thinking\":{\"type\":\"disabled\"}");
+    }
+
+    private static async Task<AiTurn?> ExternalStreamAsync(
+        IReadOnlyList<AiChatMessage> history, string? system,
+        IReadOnlyList<AiToolSpec>? tools, Action<string>? onDelta,
+        double temperature, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(Config.Endpoint)) return null;
+
+        var sb = new StringBuilder();
+        sb.Append("{\"model\":").Append(JsonSerializer.Serialize(Config.Model));
+        sb.Append(",\"temperature\":").Append(temperature.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        sb.Append(",\"stream\":true");
+        sb.Append(",\"messages\":").Append(MessagesJson(history, system));
+        if (tools is { Count: > 0 })
+        {
+            sb.Append(",\"tools\":").Append(ToolsJson(tools));
+            sb.Append(",\"tool_choice\":\"auto\"");
+        }
+        AppendThinking(sb);
+        sb.Append('}');
+
+        var key = RevealApiKey();
+        using var resp = await PostStreamAsync(Config.Endpoint, sb.ToString(),
+            string.IsNullOrEmpty(key) ? null : "Bearer " + key,
+            TimeSpan.FromSeconds(180), ct).ConfigureAwait(false);
+        if (resp is null || !resp.IsSuccessStatusCode) return null;
+
+        await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        var text = new StringBuilder();
+        var calls = new Dictionary<int, (string Id, string Name, StringBuilder Args)>();
+
+        while (true)
+        {
+            var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+            if (line is null) break;
+            if (line.Length == 0 || !line.StartsWith("data:", StringComparison.Ordinal)) continue;
+
+            var payload = line.AsSpan(5).Trim().ToString();
+            if (payload.Length == 0) continue;
+            if (payload == "[DONE]") break;
+
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(payload); } catch { continue; }
+            using (doc)
+            {
+                if (!doc.RootElement.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0)
+                    continue;
+                if (!choices[0].TryGetProperty("delta", out var delta)) continue;
+
+                if (delta.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
+                {
+                    var piece = c.GetString() ?? "";
+                    if (piece.Length > 0)
+                    {
+                        text.Append(piece);
+                        onDelta?.Invoke(piece);
+                    }
+                }
+
+                if (delta.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var tc in tcs.EnumerateArray())
+                    {
+                        var idx = tc.TryGetProperty("index", out var iv) && iv.TryGetInt32(out var n) ? n : 0;
+                        if (!calls.TryGetValue(idx, out var acc))
+                        {
+                            acc = ("", "", new StringBuilder());
+                        }
+                        if (tc.TryGetProperty("id", out var idv) && idv.ValueKind == JsonValueKind.String)
+                            acc.Id = idv.GetString() ?? acc.Id;
+                        if (tc.TryGetProperty("function", out var fn))
+                        {
+                            if (fn.TryGetProperty("name", out var nv) && nv.ValueKind == JsonValueKind.String)
+                            {
+                                var name = nv.GetString() ?? "";
+                                if (name.Length > 0) acc.Name = name;
+                            }
+                            if (fn.TryGetProperty("arguments", out var av) && av.ValueKind == JsonValueKind.String)
+                                acc.Args.Append(av.GetString());
+                        }
+                        calls[idx] = acc;
+                    }
+                }
+            }
+        }
+
+        var list = calls.OrderBy(kv => kv.Key)
+            .Select(kv => new AiToolCall(
+                string.IsNullOrEmpty(kv.Value.Id) ? "call_" + kv.Key : kv.Value.Id,
+                kv.Value.Name,
+                kv.Value.Args.Length == 0 ? "{}" : kv.Value.Args.ToString()))
+            .ToList();
+
+        return new AiTurn(text.ToString(), list);
+    }
+
+    private static async Task<AiTurn?> OllamaStreamAsync(
+        IReadOnlyList<AiChatMessage> history, string? system,
+        IReadOnlyList<AiToolSpec>? tools, Action<string>? onDelta,
+        double temperature, CancellationToken ct)
+    {
+        var tag = string.IsNullOrEmpty(Config.SelectedLocalModel) ? OllamaModels.Default.OllamaTag : Config.SelectedLocalModel;
+
+        var sb = new StringBuilder();
+        sb.Append("{\"model\":").Append(JsonSerializer.Serialize(tag));
+        sb.Append(",\"stream\":true");
+        sb.Append(",\"messages\":").Append(MessagesJson(history, system, ollama: true));
+        sb.Append(",\"options\":{\"temperature\":")
+          .Append(temperature.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+        if (tools is { Count: > 0 })
+            sb.Append(",\"tools\":").Append(ToolsJson(tools));
+        sb.Append('}');
+
+        using var resp = await PostStreamAsync(OllamaManager.BaseUrl + "/api/chat", sb.ToString(),
+            null, TimeSpan.FromSeconds(300), ct).ConfigureAwait(false);
+        if (resp is null || !resp.IsSuccessStatusCode) return null;
+
+        await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        var text = new StringBuilder();
+        var calls = new List<AiToolCall>();
+
+        while (true)
+        {
+            var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+            if (line is null) break;
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(line); } catch { continue; }
+            using (doc)
+            {
+                if (doc.RootElement.TryGetProperty("message", out var msg))
+                {
+                    if (msg.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
+                    {
+                        var piece = c.GetString() ?? "";
+                        if (piece.Length > 0)
+                        {
+                            text.Append(piece);
+                            onDelta?.Invoke(piece);
+                        }
+                    }
+
+                    if (msg.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
+                    {
+                        var i = calls.Count;
+                        foreach (var tc in tcs.EnumerateArray())
+                        {
+                            if (!tc.TryGetProperty("function", out var fn)) continue;
+                            var name = fn.TryGetProperty("name", out var nv) ? (nv.GetString() ?? "") : "";
+                            var argsRaw = fn.TryGetProperty("arguments", out var av) ? av.GetRawText() : "{}";
+                            calls.Add(new AiToolCall("call_" + (++i), name, argsRaw));
+                        }
+                    }
+                }
+
+                if (doc.RootElement.TryGetProperty("done", out var d) && d.ValueKind == JsonValueKind.True)
+                    break;
+            }
+        }
+
+        if (calls.Count == 0)
+        {
+            var fallback = TryExtractToolCall(text.ToString());
+            if (fallback is not null) return new AiTurn("", new[] { fallback });
+        }
+        return new AiTurn(text.ToString(), calls);
     }
 }

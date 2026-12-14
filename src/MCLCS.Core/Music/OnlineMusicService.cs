@@ -20,15 +20,21 @@ namespace MCLCS.Core.Music;
 public sealed class OnlineMusicService
 {
     private readonly HttpClient _http;
+    private readonly HttpClient _redirectlessHttp;
     private readonly Dictionary<MusicApiPlatform, IOnlineMusicProvider> _perPlatform = new();
     private MusicApiPrefs _prefs;
     private IOnlineMusicProvider _provider;
     private string _cookie = "";
     private OnlineAccount? _account;
 
-    public OnlineMusicService(MusicApiPrefs? prefs = null, HttpClient? http = null)
+    public OnlineMusicService(MusicApiPrefs? prefs = null, HttpClient? http = null, HttpClient? redirectlessHttp = null)
     {
         _http = http ?? CreateDefaultClient();
+        // 取直链用「不跟随 302」客户端（WPF 修复）。外部注入 http（如单测 StubHttp）时，
+        // 若未单独指定则复用它，避免绕过桩而触网；生产默认走 MetingMusicProvider.RedirectlessClient。
+        _redirectlessHttp = redirectlessHttp ?? (http is not null
+            ? http
+            : MetingMusicProvider.RedirectlessClient);
         _prefs = (prefs ?? new MusicApiPrefs()).Normalized();
         _provider = BuildProvider(_prefs);
 
@@ -63,7 +69,7 @@ public sealed class OnlineMusicService
     private IOnlineMusicProvider BuildProvider(MusicApiPrefs prefs)
     {
         if (prefs.Kind == MusicApiKind.Meting)
-            return new MetingMusicProvider(_http, prefs.BaseUrl, prefs.Platform);
+            return new MetingMusicProvider(_http, prefs.BaseUrl, prefs.Platform, _redirectlessHttp);
 
         var platform = CurrentPlatform;
         var url = prefs.UrlFor(platform);
@@ -72,7 +78,7 @@ public sealed class OnlineMusicService
         // ★ 没有可用自建项目的厂家（酷我 / 百度 / 虾米）：退回 Meting 聚合。
         //   宁可「免登录但能搜能播」，也不要给用户一个永远连不上的输入框。
         if (profile is null)
-            return new MetingMusicProvider(_http, prefs.BaseUrl, platform);
+            return new MetingMusicProvider(_http, prefs.BaseUrl, platform, _redirectlessHttp);
 
         // 网易云走已验证的专用实现，其余厂家走通用实现
         return platform == MusicApiPlatform.Netease
@@ -93,7 +99,7 @@ public sealed class OnlineMusicService
 
         if (_perPlatform.TryGetValue(track.Platform, out var cached)) return cached;
 
-        var created = new MetingMusicProvider(_http, _prefs.BaseUrl, track.Platform);
+        var created = new MetingMusicProvider(_http, _prefs.BaseUrl, track.Platform, _redirectlessHttp);
         _perPlatform[track.Platform] = created;
         return created;
     }

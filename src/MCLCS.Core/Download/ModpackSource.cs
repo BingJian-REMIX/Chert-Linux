@@ -138,7 +138,7 @@ public class ModpackDetail
 /// </summary>
 public interface IModpackSource
 {
-    /// <summary>源标识：modrinth。</summary>
+    /// <summary>源标识：modrinth / curseforge。</summary>
     string Id { get; }
 
     /// <summary>界面展示名。</summary>

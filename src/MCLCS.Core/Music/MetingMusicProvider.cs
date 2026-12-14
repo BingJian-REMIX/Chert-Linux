@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
+using MCLCS.Core.Profiles;
 
 namespace MCLCS.Core.Music;
 
@@ -21,13 +22,22 @@ namespace MCLCS.Core.Music;
 /// </summary>
 public sealed class MetingMusicProvider : IOnlineMusicProvider
 {
+    /// <summary>默认公共实例不可达时的备用实例（仅默认地址才回退，不替用户配置的地址做主）。</summary>
+    private static readonly string[] PublicFallbacks = { "https://api.injahow.cn/meting/" };
+
     private readonly HttpClient _http;
+    private readonly HttpClient _redirectlessHttp;
     private readonly string _baseUrl;
     private readonly MusicApiPlatform _platform;
 
-    public MetingMusicProvider(HttpClient http, string baseUrl, MusicApiPlatform platform = MusicApiPlatform.Netease)
+    public MetingMusicProvider(HttpClient http, string baseUrl, MusicApiPlatform platform = MusicApiPlatform.Netease,
+        HttpClient? redirectlessHttp = null)
     {
         _http = http;
+        // 取直链用不跟随 302 的客户端（WPF 侧为静态单例）。Linux 侧允许注入：
+        // 生产由 OnlineMusicService 显式传入 RedirectlessClient 以保留「不跟随 302」修复；
+        // 单测不传时回退到注入的 http（StubHttp），从而覆盖解析分支而不触网。
+        _redirectlessHttp = redirectlessHttp ?? http;
         // ★ 不要在这里 TrimEnd('/') 之外做 URL 校验：有的实例路径里就带 query，
         //   统一在 BuildUrl 里判断用 '?' 还是 '&' 连接。
         _baseUrl = (baseUrl ?? "").Trim();
@@ -102,7 +112,36 @@ public sealed class MetingMusicProvider : IOnlineMusicProvider
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            throw new MusicApiException("在线音源服务不可达：" + ex.Message);
+            var last = ex;
+            var triedFallback = false;
+
+            // 默认实例的证书链在某些 Windows 环境会被判不可信；备用实例由另一家 CA 签发，
+            // 能在不改系统根证书的前提下绕过。用户自填的地址绝不自动换，避免偷偷换源。
+            if (string.Equals(_baseUrl.TrimEnd('/'), MusicApiPrefs.DefaultMetingUrl.TrimEnd('/'),
+                    StringComparison.OrdinalIgnoreCase)
+                && url.StartsWith(_baseUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var fallback in PublicFallbacks)
+                {
+                    triedFallback = true;
+                    try
+                    {
+                        return await _http.GetStringAsync(fallback + url[_baseUrl.Length..], ct)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception altEx) when (altEx is HttpRequestException or TaskCanceledException)
+                    {
+                        last = altEx;
+                    }
+                }
+            }
+
+            var inner = last.InnerException?.Message;
+            var detail = string.IsNullOrWhiteSpace(inner) ? last.Message : last.Message + " → " + inner;
+            throw new MusicApiException(
+                "在线音源服务不可达" + (triedFallback ? "（已尝试备用实例）" : "") + "：" + detail,
+                inner: last);
         }
     }
 
@@ -255,31 +294,128 @@ public sealed class MetingMusicProvider : IOnlineMusicProvider
         return list;
     }
 
+    /// <summary>
+    /// 取直链专用客户端：<b>不跟随 302</b>。
+    /// <para>公共实例（如 api.injahow.cn）对 <c>type=url</c> 是直接 302 到 CDN 的 mp3，
+    /// 若用默认 HttpClient 会自动跟随，把十几 MB 的音频当成字符串读回来，
+    /// 解析必然失败 —— 这正是「几乎全部没有播放地址」的原因。这里改为读 Location。</para>
+    /// </summary>
+    private static readonly HttpClient RedirectlessHttp = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+    })
+    { Timeout = TimeSpan.FromSeconds(15) };
+
+    /// <summary>取直链专用的「不跟随 302」客户端，供 OnlineMusicService 在构造 provider 时显式注入。</summary>
+    public static HttpClient RedirectlessClient => RedirectlessHttp;
+
+    /// <summary>
+    /// 取直链的候选地址。
+    /// <para>为什么不止一个：默认公共实例（api.i-meto.com）的 <c>type=url</c> 端点已返回 404，
+    /// 而备用实例（api.injahow.cn）对同一个 songId 能 302 到 CDN。只有用户没改过地址时才允许横跳，
+    /// 自己填的实例绝不偷偷换源。</para>
+    /// </summary>
+    private IEnumerable<string> UrlCandidates(string id, MusicApiQuality quality)
+    {
+        var br = "br=" + BrFor(quality);
+        yield return BuildUrl("url", id, br);
+
+        var isDefault = string.Equals(_baseUrl.TrimEnd('/'), MusicApiPrefs.DefaultMetingUrl.TrimEnd('/'),
+            StringComparison.OrdinalIgnoreCase);
+        if (!isDefault) yield break;
+
+        foreach (var fb in PublicFallbacks)
+        {
+            var root = fb.TrimEnd('/');
+            yield return root + "/?server=" + Server + "&type=url"
+                       + "&id=" + Uri.EscapeDataString(id) + "&" + br;
+        }
+    }
+
+    /// <summary>
+    /// 取直链。<b>不跟随 302</b> —— 多数实例对 <c>type=url</c> 是 302 到 CDN 的 mp3，
+    /// 若自动跟随会把十几 MB 音频当字符串读回来，解析必然失败（这就是「没有播放地址」的主因）。
+    /// </summary>
     public async Task<string?> GetPlayableUrlAsync(OnlineTrack track, MusicApiQuality quality,
         string cookie = "", CancellationToken ct = default)
     {
         if (track is null || string.IsNullOrWhiteSpace(track.Id)) return null;
 
-        var raw = await GetRawAsync(BuildUrl("url", track.Id, "br=" + BrFor(quality)), ct)
-            .ConfigureAwait(false);
+        string? lastError = null;
 
-        // 有些实例直接返回一个裸 URL 字符串，连 JSON 都不是 —— 先判断再解析
-        var trimmed = raw.Trim();
-        if (!trimmed.StartsWith('[') && !trimmed.StartsWith('{'))
-            return trimmed.Length > 4 && trimmed.StartsWith("http") ? trimmed : null;
-
-        using var doc = Parse(trimmed);
-
-        if (doc.RootElement.ValueKind == JsonValueKind.Array)
+        foreach (var url in UrlCandidates(track.Id, quality))
         {
-            foreach (var e in doc.RootElement.EnumerateArray())
+            try
             {
-                var url = GetString(e, "url");
-                if (!string.IsNullOrWhiteSpace(url)) return url;
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.TryAddWithoutValidation("Referer", "https://music.163.com/");
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+
+                using var resp = await _redirectlessHttp
+                    .SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct)
+                    .ConfigureAwait(false);
+
+                var status = (int)resp.StatusCode;
+                if (status is >= 300 and < 400)
+                {
+                    var loc = resp.Headers.Location;
+                    if (loc is not null)
+                        return loc.IsAbsoluteUri ? loc.ToString() : new Uri(new Uri(url), loc).ToString();
+                    lastError = "重定向缺少 Location";
+                    continue;
+                }
+
+                if (!resp.IsSuccessStatusCode)
+                {
+                    lastError = $"HTTP {status}";
+                    continue;      // 换下一个候选实例
+                }
+
+                var raw = (await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false)).Trim();
+                if (raw.Length == 0) { lastError = "空响应"; continue; }
+
+                // 有些实例直接返回裸 URL，连 JSON 都不是
+                if (!raw.StartsWith('[') && !raw.StartsWith('{'))
+                {
+                    if (raw.StartsWith("http", StringComparison.OrdinalIgnoreCase) && raw.Length > 4)
+                        return raw;
+                    lastError = "响应不是 URL";
+                    continue;
+                }
+
+                using var doc = Parse(raw);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    // 合法的空数组（[]）= 实例明确回答「此 id 没有直链」，不是网络/解析失败。
+                    // Linux 侧据此返回 null，让上层静默降级；其余候选实例仍可继续尝试。
+                    var sawAny = false;
+                    foreach (var e in doc.RootElement.EnumerateArray())
+                    {
+                        sawAny = true;
+                        var itemUrl = GetString(e, "url");
+                        if (!string.IsNullOrWhiteSpace(itemUrl)) return itemUrl;
+                    }
+                    if (!sawAny) return null;   // 空数组：确定无直链
+                    lastError = "JSON 数组内无 url";
+                    continue;
+                }
+
+                var single = GetString(doc.RootElement, "url");
+                if (!string.IsNullOrWhiteSpace(single)) return single;
+                lastError = "JSON 内无 url";
             }
-            return null;
+            catch (OperationCanceledException) { throw; }
+            catch (MusicApiException) { throw; }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                lastError = ex.Message;
+            }
         }
-        return GetString(doc.RootElement, "url");
+
+        if (lastError is not null)
+            throw new MusicApiException("取播放地址失败：" + lastError);
+        return null;
     }
 
     public async Task<string?> GetLyricAsync(OnlineTrack track, CancellationToken ct = default)
@@ -327,6 +463,29 @@ public sealed class MetingMusicProvider : IOnlineMusicProvider
         if (e.ValueKind != JsonValueKind.Object) return null;
 
         var id = GetString(e, "id") ?? GetString(e, "url_id") ?? GetString(e, "song_id");
+
+        // Meting 聚合协议搜索/列表响应顶层常常没有 id 字段，
+        // 真正的歌曲 id 藏在播放地址 url 的查询串里（...&id=35847388&auth=...）。
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            var rawUrl = GetString(e, "url");
+            if (!string.IsNullOrWhiteSpace(rawUrl))
+            {
+                var query = rawUrl.IndexOf('?') >= 0
+                    ? rawUrl.Substring(rawUrl.IndexOf('?') + 1)
+                    : rawUrl;
+                foreach (var kv in query.Split('&'))
+                {
+                    var eq = kv.IndexOf('=');
+                    if (eq > 0 && kv.Substring(0, eq) == "id")
+                    {
+                        id = kv.Substring(eq + 1);
+                        break;
+                    }
+                }
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(id)) return null;
 
         string title, artist;
