@@ -10,7 +10,7 @@
     <conv:InverseBoolToVisibilityConverter x:Key="InvBoolToVis"/>
   </UserControl.Resources>
 
-  <DockPanel Margin="18" LastChildFill="True">
+  <DockPanel Margin="12" LastChildFill="True">
 
     <!-- 标题 -->
     <TextBlock DockPanel.Dock="Top" Text="AI 助手" FontWeight="Bold" FontSize="16" Margin="0,0,0,10"/>

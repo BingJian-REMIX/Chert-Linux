@@ -3,7 +3,7 @@
              xmlns:vm="clr-namespace:MCLCS.Linux.App.ViewModels"
              x:Class="MCLCS.Linux.App.Views.Pages.SeasonalHubView"
              x:DataType="vm:SeasonalHubViewModel">
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="12">
     <StackPanel Spacing="14" MaxWidth="900" HorizontalAlignment="Left">
 
       <Grid ColumnDefinitions="*,Auto">

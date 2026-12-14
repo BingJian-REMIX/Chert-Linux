@@ -19,7 +19,7 @@
     </Style>
   </UserControl.Styles>
 
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="14">
     <StackPanel Spacing="14" MaxWidth="900" HorizontalAlignment="Left">
 
       <!-- 音源切换 -->
