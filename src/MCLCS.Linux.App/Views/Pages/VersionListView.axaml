@@ -4,12 +4,12 @@
              x:Class="MCLCS.Linux.App.Views.Pages.VersionListView"
              x:DataType="vm:VersionListViewModel">
   <ScrollViewer>
-    <StackPanel Margin="28,22" Spacing="16">
+    <StackPanel Margin="12" Spacing="12">
 
       <DockPanel>
         <Button Classes="modal-btn accent" DockPanel.Dock="Right" Content="刷新"
                 Command="{Binding RefreshCommand}" IsEnabled="{Binding !Busy}"/>
-        <TextBlock Text="版本列表" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
+        <TextBlock Text="版本列表" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
       </DockPanel>
 
       <TextBlock Text="管理已安装的游戏版本，选择后一键启动。"

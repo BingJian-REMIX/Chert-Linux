@@ -2,13 +2,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:MCLCS.Linux.App.ViewModels"
              x:Class="MCLCS.Linux.App.Views.Pages.GameHomeView">
-  <ScrollViewer Margin="18">
+  <ScrollViewer Margin="12">
     <StackPanel Spacing="14" MaxWidth="880" HorizontalAlignment="Left">
 
       <!-- 快速启动面板 -->
       <Border Classes="card">
         <StackPanel Spacing="12">
-          <TextBlock Text="快速启动" FontWeight="Bold" Foreground="{DynamicResource PrimaryForeground}"/>
+          <TextBlock Text="快速启动" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource PrimaryForeground}"/>
 
           <StackPanel Spacing="10">
             <!-- 版本 -->
@@ -65,7 +65,7 @@
       <!-- 局域网游戏 -->
       <StackPanel Spacing="8">
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Text="局域网游戏" FontWeight="Bold" Foreground="{DynamicResource PrimaryForeground}"/>
+          <TextBlock Text="局域网游戏" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource PrimaryForeground}"/>
           <Button Content="刷新" Command="{Binding RefreshLanCommand}" Classes="modal-btn ghost sm"/>
         </StackPanel>
         <TextBlock Text="{Binding LanStatus}" Foreground="{DynamicResource SecondaryForeground}" FontSize="12"/>
@@ -93,7 +93,7 @@
       <!-- 服务器列表 -->
       <StackPanel Spacing="8">
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Text="服务器列表" FontWeight="Bold" Foreground="{DynamicResource PrimaryForeground}"/>
+          <TextBlock Text="服务器列表" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource PrimaryForeground}"/>
           <Button Content="刷新" Command="{Binding RefreshServersCommand}" Classes="modal-btn ghost sm"/>
         </StackPanel>
         <!-- 横向滚动：卡片流必须可横向滚动，否则窄窗口下内容直接溢出裁掉（对齐 WPF GameView 横向卡片流） -->
@@ -120,7 +120,7 @@
       <!-- 智能推荐 -->
       <StackPanel Spacing="8">
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Text="智能推荐" FontWeight="Bold" Foreground="{DynamicResource PrimaryForeground}"/>
+          <TextBlock Text="智能推荐" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource PrimaryForeground}"/>
           <Button Content="刷新推荐" Command="{Binding RefreshRecommendCommand}" Classes="modal-btn ghost sm"/>
         </StackPanel>
         <TextBlock Text="{Binding RecommendStatus}" Foreground="{DynamicResource SecondaryForeground}" FontSize="12"/>
@@ -148,24 +148,24 @@
 
       <!-- 统计 -->
       <StackPanel Spacing="8">
-        <TextBlock Text="统计" FontWeight="Bold" Foreground="{DynamicResource PrimaryForeground}"/>
+        <TextBlock Text="统计" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource PrimaryForeground}"/>
         <StackPanel Orientation="Horizontal" Spacing="12">
           <Border Classes="card" Width="180" Height="80">
             <StackPanel Spacing="4">
               <TextBlock Text="最近版本" Foreground="{DynamicResource SecondaryForeground}" FontSize="11"/>
-              <TextBlock Text="{Binding RecentVersionText}" FontWeight="Bold" FontSize="15"/>
+              <TextBlock Text="{Binding RecentVersionText}" FontWeight="Bold" FontSize="16"/>
             </StackPanel>
           </Border>
           <Border Classes="card" Width="180" Height="80">
             <StackPanel Spacing="4">
               <TextBlock Text="本周时长" Foreground="{DynamicResource SecondaryForeground}" FontSize="11"/>
-              <TextBlock Text="{Binding WeeklyPlayText}" FontWeight="Bold" FontSize="15"/>
+              <TextBlock Text="{Binding WeeklyPlayText}" FontWeight="Bold" FontSize="16"/>
             </StackPanel>
           </Border>
           <Border Classes="card" Width="180" Height="80">
             <StackPanel Spacing="4">
               <TextBlock Text="崩溃次数（年）" Foreground="{DynamicResource SecondaryForeground}" FontSize="11"/>
-              <TextBlock Text="{Binding CrashCountText}" FontWeight="Bold" FontSize="15"/>
+              <TextBlock Text="{Binding CrashCountText}" FontWeight="Bold" FontSize="16"/>
             </StackPanel>
           </Border>
         </StackPanel>

@@ -5,12 +5,12 @@
              x:Class="MCLCS.Linux.App.Views.Pages.HomeView"
              x:DataType="vm:HomeViewModel">
   <ScrollViewer>
-    <StackPanel Margin="28,22" Spacing="18">
+    <StackPanel Margin="20" Spacing="14">
 
-      <TextBlock Text="主页 · 快速开始" FontSize="20" FontWeight="Bold"/>
+      <TextBlock Text="主页 · 快速开始" FontSize="16" FontWeight="Bold"/>
 
       <!-- 快速启动 -->
-      <Border Padding="16" Background="{DynamicResource CardBackground}" CornerRadius="10">
+      <Border Padding="16" Background="{DynamicResource CardBackground}" CornerRadius="8">
         <StackPanel Spacing="12">
           <TextBlock Text="启动游戏" FontWeight="SemiBold" FontSize="15"/>
           <Grid ColumnDefinitions="*,Auto,Auto">
@@ -62,7 +62,7 @@
       </StackPanel>
 
       <!-- 节日中心入口：仅在远程 config.json 命中当前节日时展示 -->
-      <Border Padding="16" Background="{DynamicResource CardBackground}" CornerRadius="10"
+      <Border Padding="16" Background="{DynamicResource CardBackground}" CornerRadius="8"
               IsVisible="{Binding HasSeason}">
         <StackPanel Spacing="8">
           <TextBlock Text="{Binding SeasonText}" FontWeight="SemiBold" FontSize="15"/>
@@ -74,7 +74,7 @@
       </Border>
 
       <!-- 年度报告入口：仅在首次启动周年日展示 -->
-      <Border Padding="16" Background="{DynamicResource CardBackground}" CornerRadius="10"
+      <Border Padding="16" Background="{DynamicResource CardBackground}" CornerRadius="8"
               IsVisible="{Binding IsAnnualReportVisible}">
         <StackPanel Spacing="8">
           <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
