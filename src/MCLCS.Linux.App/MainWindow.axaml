@@ -60,14 +60,15 @@
           <TextBox Grid.Column="0" VerticalAlignment="Center" Padding="8,4" FontSize="12"
                  Background="#30FFFFFF" Foreground="White" CaretBrush="White"
                  BorderBrush="#40FFFFFF" BorderThickness="1" Watermark="{Binding SearchWatermark}"/>
-        <Button x:Name="DownloadBtn" Grid.Column="1" Width="34" Height="28" Margin="6,0,0,0" Cursor="Hand"
-                Background="#30FFFFFF" BorderThickness="0" Padding="0" ToolTip.Tip="下载队列" Click="DownloadBtn_Click">
-          <Grid Width="24" Height="24">
-            <Ellipse Width="20" Height="20" Stroke="#30FFFFFF" StrokeThickness="2.5"/>
-            <Arc Width="20" Height="20" StartAngle="-90"
+        <!-- 对齐 WPF DownloadPopupBtn：40×40，环 34×34 / stroke 3，图标 14 -->
+        <Button x:Name="DownloadBtn" Grid.Column="1" Width="40" Height="40" Margin="6,0,0,0" Cursor="Hand"
+                Background="Transparent" BorderThickness="0" Padding="0" ToolTip.Tip="下载队列 / 进度" Click="DownloadBtn_Click">
+          <Grid Width="34" Height="34">
+            <Ellipse Width="34" Height="34" Stroke="#55FFFFFF" StrokeThickness="3" Fill="Transparent"/>
+            <Arc Width="34" Height="34" StartAngle="-90"
                  SweepAngle="{Binding DownloadProgress, Converter={StaticResource ProgressToAngle}}"
-                 Stroke="#FFFFFF" StrokeThickness="2.5" StrokeLineCap="Round"/>
-            <Image Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                 Stroke="#FFFFFF" StrokeThickness="3" StrokeLineCap="Round" Fill="Transparent"/>
+            <Image Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Image.Source>
                 <Binding Source="download" Converter="{StaticResource TokenToBitmap}"/>
               </Image.Source>
@@ -76,7 +77,7 @@
         </Button>
       </Grid>
 
-      <!-- 四色索引贴主标签：重叠 + 展开动画（对齐 WPF MainTabs 几何：选中/游戏页展开 132 显文字，其余折叠 56 色条；左压右叠放；200ms 过渡）-->
+      <!-- 四色索引贴主标签：重叠 + 展开动画（对齐 WPF MainTabs 几何：选中展开 130 显文字，其余折叠 56 色条，高 30；左压右叠放；200ms 过渡）-->
       <ItemsControl Grid.Column="2" ItemsSource="{Binding TabItems}"
                     HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,8,0">
         <ItemsControl.ItemContainerTheme>
@@ -95,7 +96,7 @@
             <Button Tag="{Binding Kind}" Click="Tab_Click"
                     PointerEntered="Tab_PointerEntered" PointerExited="Tab_PointerExited"
                     Width="{Binding IsExpanded, Converter={StaticResource TabWidth}}"
-                    Height="40" Margin="0" Padding="0" BorderThickness="0"
+                    Height="30" Margin="0" Padding="0" BorderThickness="0"
                     CornerRadius="{Binding, Converter={StaticResource TabCorner}}"
                     ClipToBounds="True"
                     Cursor="Hand">
@@ -112,9 +113,9 @@
                        统一取 MotionSlow，观感平滑一致 -->
                   <DoubleTransition Property="Width" Duration="{StaticResource MotionSlow}"/>
                   <!-- 与左邻的重叠外边距随展开变化（左邻展开时 20→10）。
-                       Avalonia 不支持 Property="Margin.Left" 子属性语法，只能对 Margin 整体插值；
-                       因本处只有 Left 变化，整体插值效果等同。 -->
-                  <DoubleTransition Property="Margin" Duration="{StaticResource MotionNormal}"/>
+                       Margin 是 Thickness 而非 double，必须用 ThicknessTransition；
+                       误用 DoubleTransition 会在运行时抛 InvalidCastException 导致整个窗口无法渲染。 -->
+                  <ThicknessTransition Property="Margin" Duration="{StaticResource MotionNormal}"/>
                   <!-- 底色提亮/还原：WPF HoverMs=150 -->
                   <BrushTransition Property="Background" Duration="{StaticResource MotionFast}"/>
                 </Transitions>
@@ -124,7 +125,7 @@
                      （对齐 WPF RevealTitle 的「先落终值再动画」+ FillBehavior.Stop）。
                      收起态靠父 Button 的 ClipToBounds 裁掉溢出文字，不影响观感。 -->
                 <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center"
-                           HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="14"
+                           HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="13"
                            Foreground="White"
                            Opacity="{Binding TextOpacity}">
                   <TextBlock.Transitions>
@@ -151,7 +152,7 @@
       </ItemsControl>
 
       <!-- 窗口控制（最小 / 最大化 / 关闭；语言与主题已移至设置页，对齐 WPF）-->
-      <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0" Spacing="6">
+      <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
         <Button x:Name="BtnMin" Width="36" Height="30" Background="Transparent"
                 BorderThickness="0" Foreground="White" Click="BtnMin_Click">
           <Image Width="12" Height="12">
@@ -191,7 +192,7 @@
       <!-- 可折叠图标侧边栏（56↔152，悬停展开；对齐 WPF SidebarRoot）-->
       <Border x:Name="SidebarRoot" Grid.Column="0" Width="56"
               Background="{DynamicResource ControlBackground}"
-              BorderThickness="0,0,1,0" BorderBrush="{DynamicResource ControlBorder}"
+              BorderThickness="0,0,1,0" BorderBrush="{DynamicResource AccentBrush}"
               IsVisible="{Binding HasSidebar}"
               PointerEntered="Sidebar_Enter" PointerExited="Sidebar_Leave">
         <Border.Transitions>

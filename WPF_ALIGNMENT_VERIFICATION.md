@@ -98,6 +98,35 @@
 
 ---
 
+## 六之三、主框架 + 全局样式像素对齐（对齐 WPF MainTabs / MainWindow / Controls.xaml）
+
+> 范围：主窗口壳与全局样式 token（用户确认）。WPF 无法在 Linux 渲染，故以「AXAML 数值/颜色 token 与 WPF XAML 逐项一致」为准。
+
+| 元素 | WPF 值 | 修复前 Linux | 修复后 | 文件 |
+|------|--------|-------------|--------|------|
+| 下载队列按钮 | 40×40，环形 34×34 stroke 3，图标 14，背景透明 | 34×28，环 20×20 stroke 2.5，图标 12，背景 #30FFFFFF | 已对齐 | `MainWindow.axaml` DownloadBtn |
+| 四色标签高度 | `MainTabs.TabHeight=30` | `Height=40` | 30 | `MainWindow.axaml` 标签 Button |
+| 四色标签字号 | TextBlock FontSize 13 | 14 | 13 | `MainWindow.axaml` |
+| 标签圆角（最左） | `TabCornerRadius(8,0,0,0)` 仅左上 | `(8,8,0,0)` 顶部两角 | `(8,0,0,0)` | `TabStyleConverters.cs` |
+| 窗口按钮间距 | StackPanel 默认 0 | `Spacing=6` | 移除 Spacing | `MainWindow.axaml` |
+| 侧栏右边线 | `AccentBrush`（随主题色） | `ControlBorder`（灰） | `AccentBrush` | `MainWindow.axaml` SidebarRoot |
+| 注释订正 | ExpandedWidth=130 | 注释写 132 | 130 | `MainWindow.axaml` |
+| **运行时崩溃修复** | — | `DoubleTransition Property="Margin"`（Margin 是 Thickness）启动即抛 InvalidCastException，整个窗口无法渲染 | 改 `ThicknessTransition` | `MainWindow.axaml` 标签 Transitions |
+
+> **关键发现**：`DoubleTransition` 误用于 `Margin` 属性能通过编译与 98 项单测，但在真实渲染时崩溃。
+> 通过 Xvfb + SCREENSHOT 变体启动才暴露；修复后 35 页全部成功渲染截图（`/workspace/screenshots/`）。
+
+**核对后已一致（无需改）**：标题栏 52px / 状态栏 30px / 搜索列 272 / 窗口按钮 36×30 / 标签宽度 56↔130 / 下划线 3px / 动画 150-200-250ms / 色板（Palette + DarkTheme/LightTheme 全部 hex）/ 全局样式（Button CornerRadius 8、Padding 12,6、Input MinHeight 30、Card CornerRadius 12 Padding 14、BaseFontSize 13）/ 侧栏项 40px 高、3px 选中指示条。
+
+**未纳入（非本次范围 / 产品决策）**：
+- 品牌文案：WPF 标题「Chert Launcher」，Linux 为「朗希夏」（产品命名差异，非像素）。
+- 下载环形仅在下载时显示：Linux 无 `IsDownloading` 绑定，环形常驻显示（既有设计，Retain）。
+- 各功能页内部布局逐页对齐：需分批另做。
+
+**验证**：`dotnet build MCLCS-Linux.sln -c Release` 0 error；`dotnet test` 98/98 通过。
+
+---
+
 ## 七、已知剩余缺口（后续可补）
 
 | 位置 | 缺口 | 备注 |

@@ -91,7 +91,7 @@ public class TabCornerConverter : IValueConverter
     public object? Convert(object? value, Type? targetType, object? parameter, CultureInfo? culture)
     {
         if (value is not TabItemViewModel t) return new CornerRadius(0);
-        if (t.Order == 0) return new CornerRadius(8, 8, 0, 0);                 // 最左：仅顶部左圆，下边全直
+        if (t.Order == 0) return new CornerRadius(8, 0, 0, 0);                 // 最左：仅左上圆角（对齐 WPF TabCornerRadius(8,0,0,0)）
         if (t.Order == t.TotalTabs - 1) return new CornerRadius(0, 8, 0, 0);  // 最右：仅顶部右圆，下边全直
         return new CornerRadius(0);                                           // 中间：全直
     }
