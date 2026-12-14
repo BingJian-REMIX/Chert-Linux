@@ -127,6 +127,25 @@
 
 ---
 
+## 六之四、功能页视觉 token 对齐（分 6 批完成）
+
+> 尺度：对齐共有元素的视觉 token（页边距、节标题/统计字号、卡片圆角、按钮宽度），保留两端各自的布局结构与特有功能（WPF 是内联样式/触发器，Linux 抽全局样式，页面不可逐行照搬）。
+
+| 批次 | 页面 | 主要改动 |
+|------|------|----------|
+| 1 首页/入口 | Home / GameHome / VersionList / Install / DownloadPage | Margin→12/20、页标题 18/20→16、节标题 14 Bold、统计 15→16、卡片圆角 10→8、按钮宽 120/100、进度条高 10 |
+| 2 诊断 | Log / Crash / Perf / Network / Nbt / DataPack | Margin 18→12；Perf 指标 22→18 |
+| 3 资源 | Mods / Modpack / Saves / Backup / Skin / SkinEditor / Screenshot / Cleaner | Margin 18→12（Saves 28,22→12、SkinEditor 14→8） |
+| 4 其他工具 | DevTools / Shortcut / Afk / AnnualReport | Margin 18/28,22→12、标题 18→16 |
+| 5 AI/音乐/联机 | AiAssist / Music / LanLink / SeasonalHub | Margin→12/14、标题 18→16（配对码强调值保留 18） |
+| 6 设置 | General/Launch/Download/Recommend/Appearance/Accounts/About | Margin 18→12 |
+
+**保留未改（无 WPF 对应 / 结构不同）**：WPF About 无 28px 品牌 Hero、VersionSettings 为弹窗结构、年报大号 20px 统计卡（Linux 为叙事+图表）、AiAssist 全屏聊天布局、下载环常驻显示、品牌文案「朗希夏」。
+
+每批均：build 0 error、test 98/98、Xvfb 全 35 页截图成功渲染。
+
+---
+
 ## 七、已知剩余缺口（后续可补）
 
 | 位置 | 缺口 | 备注 |
