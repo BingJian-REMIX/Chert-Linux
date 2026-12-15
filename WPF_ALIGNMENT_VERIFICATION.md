@@ -146,6 +146,19 @@
 
 ---
 
+## 六之五、完整对齐（侧栏+品牌+结构，移除独有）
+
+在六批 token 对齐后，按用户确认做彻底结构性对齐（提交 `46e4f50`）：
+- SidebarModel 整体对齐 WPF（Download 7 / Toolbox 23 / Settings 9 / Game 0）
+- 导航：Settings 侧栏项 → `SettingsView.ShowSidebarItem`（缓存实例 + 内置列表隐藏）；Toolbox 新增 map/seasonal/lanlink 路由
+- 品牌：标题栏与窗口标题→Chert Launcher；关于页→燧石启动器 / 2.6.0
+- 移除独有：关于页 28px Hero→16；下载环仅下载时显示（IsDownloading）
+- 语言：补 tool.seasonal(.desc) 中英；测试断言同步为 23 项
+
+验证：build 0 error；test 98/98；Xvfb 40 页截图成功。
+
+---
+
 ## 七、已知剩余缺口（后续可补）
 
 | 位置 | 缺口 | 备注 |
