@@ -78,7 +78,9 @@ public partial class ModalHost : UserControl
             Card.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
             Card.Margin = m;
             Card.Opacity = 0;
-            Card.RenderTransform = TransformOperations.Parse("translateY(8px)");
+            // 对齐 WPF AnimationHelper.PlayModalEnter：上浮 24px→0（原 8px 偏小）。
+            // 时长/缓动由 ModalHost.axaml 的 MotionModal(240ms)+MotionEaseSoft(QuadraticOut) 过渡承担。
+            Card.RenderTransform = TransformOperations.Parse("translateY(24px)");
             Dispatcher.UIThread.Post(() =>
             {
                 Scrim.Opacity = 1;

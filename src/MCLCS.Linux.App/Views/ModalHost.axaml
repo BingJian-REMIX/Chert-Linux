@@ -7,7 +7,7 @@
     <Border x:Name="Scrim" Background="{DynamicResource ScrimBrush}" PointerPressed="Scrim_PointerPressed">
       <Border.Transitions>
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="{StaticResource MotionFast}"/>
+          <DoubleTransition Property="Opacity" Duration="{StaticResource MotionFast}" Easing="{StaticResource MotionEase}"/>
         </Transitions>
       </Border.Transitions>
     </Border>
@@ -20,8 +20,9 @@
             BoxShadow="{DynamicResource ModalShadow}">
       <Border.Transitions>
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="{StaticResource MotionNormal}"/>
-          <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionNormal}"/>
+          <!-- 对齐 WPF AnimationHelper.PlayModalEnter：240ms + QuadraticEase Out -->
+          <DoubleTransition Property="Opacity" Duration="{StaticResource MotionModal}" Easing="{StaticResource MotionEaseSoft}"/>
+          <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionModal}" Easing="{StaticResource MotionEaseSoft}"/>
         </Transitions>
       </Border.Transitions>
       <DockPanel LastChildFill="True">

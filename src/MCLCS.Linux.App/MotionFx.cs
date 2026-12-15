@@ -25,32 +25,86 @@ namespace MCLCS.Linux.App;
 /// </summary>
 public static class MotionFx
 {
-    /// <summary>滚动距离（px）。</summary>
-    public const double SlideOffsetX = 28;
+    /// <summary>横向滚动距离（px）。对齐 WPF <c>MotionFX.SlideOffsetX = 32</c>（原 28 偏小）。</summary>
+    public const double SlideOffsetX = 32;
 
-    // ===== 统一动画常量（建议：全局只此一处定义时长/缓动，避免各页硬编码 0:0:0.15 等）=====
+    // ===== 时长档位（与 WPF Motion.xaml / MotionFX / AnimationHelper 逐档对齐）=====
 
-    /// <summary>快速：悬停 / 按下 / 微交互（对齐 WPF 150ms）。</summary>
+    /// <summary>微反馈：悬停 / 状态反馈（对齐 WPF Motion.xaml 0.12s / MainWindow 120ms）。</summary>
+    public static readonly TimeSpan Micro = TimeSpan.FromMilliseconds(120);
+
+    /// <summary>快速：大多数交互 / 悬停底色（对齐 WPF Motion.xaml 0.15s / MainTabs.HoverMs=150）。</summary>
     public static readonly TimeSpan Fast = TimeSpan.FromMilliseconds(150);
 
-    /// <summary>常规：页面 / 面板切换（对齐 WPF 200ms）。</summary>
+    /// <summary>Reveal 错峰入场单块时长（对齐 WPF MotionFX.DurationMs=180）。</summary>
+    public static readonly TimeSpan RevealTier = TimeSpan.FromMilliseconds(180);
+
+    /// <summary>常规：页面 / 面板切换 / 宽度变化（对齐 WPF 0.20s / MainTabs.TransitionMs=200）。</summary>
     public static readonly TimeSpan Normal = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>慢速：首帧淡入等大范围过渡（250ms）。</summary>
+    /// <summary>横向滑动切换（对齐 WPF MotionFX.SlideMs=220）。</summary>
+    public static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(220);
+
+    /// <summary>弹窗入场（对齐 WPF AnimationHelper.EnterDuration=240）。</summary>
+    public static readonly TimeSpan Modal = TimeSpan.FromMilliseconds(240);
+
+    /// <summary>慢速：首帧淡入等大范围过渡（对齐 WPF MainWindow 250ms）。</summary>
     public static readonly TimeSpan Slow = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>统一缓动（EaseOutCubic，观感与 WPF RevealEase 一致）。</summary>
-    public static readonly Easing StandardEase = new CubicEaseOut();
+    /// <summary>下载提示 Toast 横滑（对齐 WPF MainWindow toast 280ms）。</summary>
+    public static readonly TimeSpan Toast = TimeSpan.FromMilliseconds(280);
 
-    /// <summary>滚动时长（常规）。</summary>
-    public static readonly TimeSpan SlideMs = Normal;
+    /// <summary>入场错峰块时长（对齐 WPF MainWindow 380ms）。</summary>
+    public static readonly TimeSpan Stagger = TimeSpan.FromMilliseconds(380);
 
-    private static readonly TimeSpan FadeMs = Fast;
+    // ===== Reveal 错峰入场长度（对齐 WPF MotionFX）=====
+
+    /// <summary>错峰入场：单块时长（对齐 WPF MotionFX.DurationMs=180ms）。</summary>
+    public const int RevealDurationMs = 180;
+
+    /// <summary>错峰入场：相邻块的延迟步长（对齐 WPF MotionFX.StepMs=25ms）。</summary>
+    public const int RevealStepMs = 25;
+
+    /// <summary>错峰入场：上浮距离（对齐 WPF MotionFX translateY 12→0）。</summary>
+    public const double RevealLiftY = 12;
+
+    /// <summary>错峰入场：最多动画区块数（对齐 WPF MotionFX.MaxItems=14）。</summary>
+    public const int RevealMaxItems = 14;
+
+    /// <summary>错峰入场：向下穿透最大层数（对齐 WPF MotionFX.MaxDepth=8）。</summary>
+    public const int RevealMaxDepth = 8;
+
+    // ===== 缓动函数（与 WPF Motion.xaml 5 种缓动一一对应）=====
+
+    /// <summary>MotionEase：CubicEase EaseOut，最常用（悬停 / 状态微反馈 / 标签底色）。</summary>
+    public static readonly Easing MotionEase = new CubicEaseOut();
+
+    /// <summary>MotionEaseInOut：CubicEase EaseInOut，双向对称（展开 / 收起）。</summary>
+    public static readonly Easing MotionEaseInOut = new CubicEaseInOut();
+
+    /// <summary>MotionEaseSoft：QuadraticEase EaseOut，柔和收尾（小位移 / 淡入淡出 / 弹窗）。</summary>
+    public static readonly Easing MotionEaseSoft = new QuadraticEaseOut();
+
+    /// <summary>MotionEaseBack：BackEase EaseOut，轻微回弹（选中放大）。Avalonia 无 amplitude 参数，用默认回弹。</summary>
+    public static readonly Easing MotionEaseBack = new BackEaseOut();
+
+    /// <summary>MotionEaseExpo：QuinticEase EaseOut，起步极快收尾极缓（Reveal 错峰入场 / toast 横滑入场）。</summary>
+    public static readonly Easing MotionEaseExpo = new QuinticEaseOut();
+
+    /// <summary>统一缓动（保留别名，等价于 MotionEase=CubicEaseOut）。</summary>
+    public static readonly Easing StandardEase = MotionEase;
+
+    /// <summary>滚动时长（对齐 WPF MotionFX.SlideMs=220）。</summary>
+    public static readonly TimeSpan SlideMs = Slide;
+
+    /// <summary>换内容淡入时长。对齐 WPF <c>MotionFX.SlideSwap</c>——新旧两侧同用 SlideMs(220)。</summary>
+    private static readonly TimeSpan FadeMs = Slide;
 
     /// <summary>是否允许动画（对齐 WPF <c>MainWindow.AnimationsEnabled</c>）。</summary>
     public static bool AnimationsEnabled { get; set; } = true;
 
-    private static readonly Easing Ease = StandardEase;
+    /// <summary>换内容缓动。对齐 WPF <c>MotionFX.RevealEase</c>（QuinticEase EaseOut）。</summary>
+    private static readonly Easing Ease = MotionEaseExpo;
 
     /// <summary>
     /// 交叉过渡换内容：旧内容（<paramref name="oldContent"/>，若为可视控件）向左滚出淡出，
@@ -208,5 +262,94 @@ public static class MotionFx
         });
 
         return anim.RunAsync(control, CancellationToken.None);
+    }
+
+    // ===== Reveal 错峰入场（对齐 WPF MotionFX.Reveal）=====
+    // WPF 用「结构启发式」从页面根向下穿过单子元素容器，取第一个多子容器的孩子逐块错峰淡入 + 上浮。
+    // Avalonia 同样可从 Visual 树遍历；碰到 ItemsControl（列表项被虚拟化）立即停止。
+
+    /// <summary>
+    /// 把 <paramref name="root"/> 内的内容区块做一次错峰淡入 + 上浮入场。
+    /// 参数（180ms / 25ms 步长 / 12px / QuinticOut）与 WPF MotionFX.Reveal 完全一致。
+    /// </summary>
+    public static void Reveal(Control? root)
+    {
+        if (root is null || !AnimationsEnabled) return;
+        if (!root.IsAttachedToVisualTree() || root.Bounds.Width < 1) return;
+
+        var items = CollectRevealTargets(root);
+        var duration = TimeSpan.FromMilliseconds(RevealDurationMs);
+        var i = 0;
+        foreach (var item in items)
+        {
+            var delay = TimeSpan.FromMilliseconds(RevealStepMs * i++);
+            var anim = new Animation
+            {
+                Duration = duration,
+                Delay = delay,
+                FillMode = FillMode.Forward,
+                Easing = MotionEaseExpo,
+            };
+            anim.Children.Add(new KeyFrame
+            {
+                Setters = { new Setter { Property = Visual.OpacityProperty, Value = 1d } },
+            });
+            // 仅当元素本身没有变换时补上浮，避免覆盖各页自行设置的 RenderTransform。
+            if (item.RenderTransform is null)
+            {
+                var lift = new TranslateTransform(0, RevealLiftY);
+                item.RenderTransform = lift;
+                anim.Children.Add(new KeyFrame
+                {
+                    Setters = { new Setter { Property = TranslateTransform.YProperty, Value = 0d } },
+                });
+            }
+            item.Opacity = 0;
+            _ = anim.RunAsync(item, CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// 定位内容区块：从根向下穿过单子元素容器，取第一个多子容器的可见孩子（截断到 <see cref="RevealMaxItems"/>）。
+    /// </summary>
+    private static System.Collections.Generic.List<Control> CollectRevealTargets(Control root)
+    {
+        var result = new System.Collections.Generic.List<Control>(RevealMaxItems);
+        Visual? current = root;
+
+        for (var depth = 0; depth < RevealMaxDepth && current is not null; depth++)
+        {
+            // 列表类控件内部是被虚拟化 / 复用的数据项，动画它们既无意义又会闪烁。
+            if (current is ItemsControl) break;
+
+            var children = current.GetVisualChildren();
+            var count = 0;
+            using var en = children.GetEnumerator();
+            while (en.MoveNext())
+            {
+                if (en.Current is Control c && c.IsVisible) count++;
+            }
+
+            if (count == 0) break;
+
+            if (count == 1)
+            {
+                using var en2 = children.GetEnumerator();
+                while (en2.MoveNext())
+                {
+                    if (en2.Current is Control c && c.IsVisible) { current = c; break; }
+                }
+                continue;
+            }
+
+            using var en3 = children.GetEnumerator();
+            while (en3.MoveNext() && result.Count < RevealMaxItems)
+            {
+                if (en3.Current is Control c && c.IsVisible) result.Add(c);
+            }
+            break;
+        }
+
+        return result;
     }
 }

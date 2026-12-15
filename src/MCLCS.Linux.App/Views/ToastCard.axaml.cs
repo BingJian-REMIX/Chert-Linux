@@ -59,8 +59,8 @@ public partial class ToastCard : UserControl
 
     private void Dismiss()
     {
-        Opacity = 0; // 触发 0.2s 淡出过渡
-        _ = Task.Delay(220).ContinueWith(_ =>
+        Opacity = 0; // 触发淡出过渡（对齐 WPF toast 280ms + QuinticOut）
+        _ = Task.Delay(300).ContinueWith(_ =>
         {
             if (_model is not null)
                 ToastService.Instance.Remove(_model);

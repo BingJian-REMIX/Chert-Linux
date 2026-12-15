@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:fluent="clr-namespace:Avalonia.Themes.Fluent;assembly=Avalonia.Themes.Fluent"
              xmlns:conv="clr-namespace:MCLCS.Linux.App.Converters"
+             xmlns:anim="clr-namespace:Avalonia.Animation.Easings;assembly=Avalonia.Base"
              x:Class="MCLCS.Linux.App.App"
              RequestedThemeVariant="Dark">
     <Application.Styles>
@@ -112,9 +113,9 @@
             <Setter Property="RenderTransform" Value="translateY(0px)"/>
             <Setter Property="Transitions">
                 <Transitions>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="{DynamicResource MotionFast}"/>
-                    <BoxShadowsTransition Property="BoxShadow" Duration="{DynamicResource MotionFast}"/>
-                    <BrushTransition Property="BorderBrush" Duration="{DynamicResource MotionFast}"/>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="{DynamicResource MotionFast}" Easing="{DynamicResource MotionEase}"/>
+                    <BoxShadowsTransition Property="BoxShadow" Duration="{DynamicResource MotionFast}" Easing="{DynamicResource MotionEase}"/>
+                    <BrushTransition Property="BorderBrush" Duration="{DynamicResource MotionFast}" Easing="{DynamicResource MotionEase}"/>
                 </Transitions>
             </Setter>
         </Style>
@@ -268,12 +269,27 @@
         <!-- ===== 字体缩放基准（对齐 WPF Controls.xaml BaseFontSize，bug #10） ===== -->
         <x:Double x:Key="BaseFontSize">13</x:Double>
 
-        <!-- ===== 统一动画时长（全项目唯一定义处，禁止再散落硬编码 0:0:0.15 等）=====
-             与 MotionFx.Fast / Normal / Slow 一一对应，改这里即全局生效。
-             观测值：Fast=悬停/按下/淡入，Normal=页面/面板切换，Slow=首帧淡入/大范围过渡。 -->
+        <!-- ===== 统一动画时长（全项目唯一定义处，禁止再散落硬编码）=====
+             与 MotionFx 的时长档位一一对应，并与 WPF Motion.xaml / MotionFX / AnimationHelper 逐档对齐：
+             Micro 0.12 微反馈 / Fast 0.15 交互悬停 / Reveal 0.18 错峰入场 / Normal 0.20 宽度页面切换 /
+             Slide 0.22 横向滑动 / Modal 0.24 弹窗入场 / Slow 0.25 首帧淡入 / Toast 0.28 下载提示 / Stagger 0.38 入场块。 -->
+        <x:TimeSpan x:Key="MotionMicro">0:0:0.120</x:TimeSpan>
         <x:TimeSpan x:Key="MotionFast">0:0:0.150</x:TimeSpan>
+        <x:TimeSpan x:Key="MotionReveal">0:0:0.180</x:TimeSpan>
         <x:TimeSpan x:Key="MotionNormal">0:0:0.200</x:TimeSpan>
+        <x:TimeSpan x:Key="MotionSlide">0:0:0.220</x:TimeSpan>
+        <x:TimeSpan x:Key="MotionModal">0:0:0.240</x:TimeSpan>
         <x:TimeSpan x:Key="MotionSlow">0:0:0.250</x:TimeSpan>
+        <x:TimeSpan x:Key="MotionToast">0:0:0.280</x:TimeSpan>
+        <x:TimeSpan x:Key="MotionStagger">0:0:0.380</x:TimeSpan>
+
+        <!-- ===== 缓动函数（与 WPF Motion.xaml 5 种一一对应，供 XAML Transitions 引用）=====
+             EaseOutCubic / EaseInOutCubic / EaseOutQuadratic / EaseOutBack / EaseOutQuintic。 -->
+        <anim:CubicEaseOut x:Key="MotionEase"/>
+        <anim:CubicEaseInOut x:Key="MotionEaseInOut"/>
+        <anim:QuadraticEaseOut x:Key="MotionEaseSoft"/>
+        <anim:BackEaseOut x:Key="MotionEaseBack"/>
+        <anim:QuinticEaseOut x:Key="MotionEaseExpo"/>
 
         <!-- ===== 语义前景/强调（补齐 WPF DarkTheme 缺失键） ===== -->
         <SolidColorBrush x:Key="AccentForeground" Color="#FFFFFF"/>

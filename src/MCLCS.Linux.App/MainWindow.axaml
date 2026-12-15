@@ -112,15 +112,14 @@
               </Button.Background>
               <Button.Transitions>
                 <Transitions>
-                  <!-- 展开/收起宽度：悬浮 250ms、选中切换 200ms（WPF OnTabHover 硬编码 250），
-                       统一取 MotionSlow，观感平滑一致 -->
-                  <DoubleTransition Property="Width" Duration="{StaticResource MotionSlow}"/>
-                  <!-- 与左邻的重叠外边距随展开变化（左邻展开时 20→10）。
+                  <!-- 展开/收起宽度：悬浮 250ms（WPF OnTabHover 硬编码 250），缓动 CubicEase Out（WPF UiEaseOut） -->
+                  <DoubleTransition Property="Width" Duration="{StaticResource MotionSlow}" Easing="{StaticResource MotionEase}"/>
+                  <!-- 与左邻的重叠外边距随展开变化（左邻展开时 20→10），200ms + CubicEase Out。
                        Margin 是 Thickness 而非 double，必须用 ThicknessTransition；
                        误用 DoubleTransition 会在运行时抛 InvalidCastException 导致整个窗口无法渲染。 -->
-                  <ThicknessTransition Property="Margin" Duration="{StaticResource MotionNormal}"/>
-                  <!-- 底色提亮/还原：WPF HoverMs=150 -->
-                  <BrushTransition Property="Background" Duration="{StaticResource MotionFast}"/>
+                  <ThicknessTransition Property="Margin" Duration="{StaticResource MotionNormal}" Easing="{StaticResource MotionEase}"/>
+                  <!-- 底色提亮/还原：WPF HoverMs=150 + UiEaseOut -->
+                  <BrushTransition Property="Background" Duration="{StaticResource MotionFast}" Easing="{StaticResource MotionEase}"/>
                 </Transitions>
               </Button.Transitions>
               <Grid>
@@ -133,7 +132,7 @@
                            Opacity="{Binding TextOpacity}">
                   <TextBlock.Transitions>
                     <Transitions>
-                      <DoubleTransition Property="Opacity" Duration="{StaticResource MotionSlow}"/>
+                      <DoubleTransition Property="Opacity" Duration="{StaticResource MotionSlow}" Easing="{StaticResource MotionEase}"/>
                     </Transitions>
                   </TextBlock.Transitions>
                 </TextBlock>
@@ -144,7 +143,7 @@
                            Opacity="{Binding UnderlineOpacity}">
                   <Rectangle.Transitions>
                     <Transitions>
-                      <DoubleTransition Property="Opacity" Duration="{StaticResource MotionNormal}"/>
+                      <DoubleTransition Property="Opacity" Duration="{StaticResource MotionNormal}" Easing="{StaticResource MotionEase}"/>
                     </Transitions>
                   </Rectangle.Transitions>
                 </Rectangle>
@@ -200,7 +199,7 @@
               PointerEntered="Sidebar_Enter" PointerExited="Sidebar_Leave">
         <Border.Transitions>
           <Transitions>
-            <DoubleTransition Property="Width" Duration="{StaticResource MotionNormal}"/>
+            <DoubleTransition Property="Width" Duration="{StaticResource MotionNormal}" Easing="{StaticResource MotionEase}"/>
           </Transitions>
         </Border.Transitions>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

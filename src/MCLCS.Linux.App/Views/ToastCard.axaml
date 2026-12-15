@@ -8,8 +8,9 @@
           CornerRadius="8" BoxShadow="{DynamicResource ToastShadow}">
     <Border.Transitions>
       <Transitions>
-        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionNormal}"/>
-        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionNormal}"/>
+        <!-- 对齐 WPF toast 入场：280ms + QuinticEase Out（起步极快、收尾极缓） -->
+        <DoubleTransition Property="Opacity" Duration="{StaticResource MotionToast}" Easing="{StaticResource MotionEaseExpo}"/>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource MotionToast}" Easing="{StaticResource MotionEaseExpo}"/>
       </Transitions>
     </Border.Transitions>
     <DockPanel LastChildFill="True">

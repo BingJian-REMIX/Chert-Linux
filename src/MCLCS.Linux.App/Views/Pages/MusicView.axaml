@@ -105,7 +105,7 @@
                    VerticalAlignment="Center" HorizontalAlignment="Stretch">
           <TextBlock.Transitions>
             <Transitions>
-              <DoubleTransition Property="Opacity" Duration="{StaticResource MotionFast}"/>
+              <DoubleTransition Property="Opacity" Duration="{StaticResource MotionFast}" Easing="{StaticResource MotionEase}"/>
             </Transitions>
           </TextBlock.Transitions>
         </TextBlock>
