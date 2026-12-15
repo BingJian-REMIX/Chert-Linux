@@ -7,7 +7,7 @@
     <StackPanel Spacing="16" MaxWidth="760" HorizontalAlignment="Left">
 
       <StackPanel Spacing="10">
-        <TextBlock FontSize="28" FontWeight="Bold" Text="{Binding AppName}"/>
+        <TextBlock FontSize="16" FontWeight="Bold" Text="{Binding AppName}"/>
         <TextBlock Text="{Binding Version}" FontSize="14" Foreground="{DynamicResource AccentBrush}"/>
         <TextBlock Text="{Binding Tagline}" FontSize="14" FontWeight="SemiBold"/>
         <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryForeground}"/>

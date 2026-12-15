@@ -39,6 +39,21 @@ public partial class SettingsView : UserControl
         _suppressAnimation = false;
     }
 
+    /// <summary>
+    /// 由主窗口侧栏驱动本页分类（对齐 WPF SettingsView.ShowSidebarItem）。
+    /// 侧栏 id 与 Defs 的 Id 一致（general/launch/download/recommend/account/music/ai/appearance/about）。
+    /// </summary>
+    public void ShowSidebarItem(string id)
+    {
+        var idx = Array.FindIndex(Defs, d => d.Id == id);
+        if (idx < 0) idx = 0;
+        if (CategoryList.SelectedIndex == idx) return;
+        _suppressAnimation = true;
+        CategoryList.SelectedIndex = idx;
+        PageHost.Content = Build(Defs[idx].Id);
+        _suppressAnimation = false;
+    }
+
     /// <summary>首屏初始化期间抑制动画，避免设置页一打开就播一次滚动淡入。</summary>
     private bool _suppressAnimation;
 

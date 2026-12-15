@@ -1,9 +1,11 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="MCLCS.Linux.App.Views.Pages.SettingsView">
-  <Grid ColumnDefinitions="190,*">
+  <!-- 对齐 WPF：内置分类导航隐藏（列宽 0），分类切换统一由全局侧栏驱动 SettingsView.ShowSidebarItem -->
+  <Grid ColumnDefinitions="0,*">
     <ListBox x:Name="CategoryList"
              Grid.Column="0"
+             IsVisible="False"
              Margin="6,10,6,10"
              SelectionChanged="CategoryList_SelectionChanged"
              Background="{DynamicResource WindowBackground}">
@@ -13,7 +15,7 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <ScrollViewer Grid.Column="1" Margin="16,12,18,18">
+    <ScrollViewer Grid.Column="1" Margin="12">
       <ContentControl x:Name="PageHost"/>
     </ScrollViewer>
   </Grid>

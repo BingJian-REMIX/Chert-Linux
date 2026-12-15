@@ -181,8 +181,8 @@ public class AppRuntimeTests
     [AvaloniaFact]
     public void Localization_ToolDescription_覆盖_工具箱全部项()
     {
-        // 工具箱 23 项（含 serverpack / addserver / achievement）都必须有真实描述，
-        // 否则侧边栏副标签的位置会显示「（待接入 Core 能力）」占位文案 —— 2026-10-09 修过一轮
+        // 工具箱 23 项（与 WPF 对齐：含 map/seasonal/lanlink）都必须有真实描述，
+        // 否则侧边栏副标签的位置会显示「（待接入 Core 能力）」占位文案
         foreach (var item in Sidebar.Toolbox)
             Assert.NotEqual("（待接入 Core 能力）", Localization.ToolDescription(item.Id));
     }

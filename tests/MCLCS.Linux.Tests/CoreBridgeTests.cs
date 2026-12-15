@@ -42,15 +42,19 @@ public class CoreBridgeTests
     public void Sidebar_Toolbox_HasItems_WithGroups()
     {
         var items = Sidebar.For(MainTabKind.Toolbox);
-        // 21 原工具 + addserver + achievement = 23（后两者都有真实页面与路由）；
-        // toolbox（聚合入口已拆）/ annual（仅周年日从主页跳转）不在侧边栏常驻
-        Assert.Equal(24, items.Count);
+        // 与 WPF Sidebar.Toolbox 完全一致（23 项）：qa + 诊断/资源/开发/其他四组；
+        // Linux 独有的 devtools/achievement/addserver/serverpack 已移除，新增 map/seasonal/lanlink 对齐 WPF。
+        Assert.Equal(23, items.Count);
         Assert.Contains(items, i => i.Id == "log");
         Assert.Contains(items, i => i.Id == "aichat");
-        Assert.Contains(items, i => i.Id == "devtools");
-        Assert.Contains(items, i => i.Id == "achievement");
-        Assert.Contains(items, i => i.Id == "addserver");
         Assert.Contains(items, i => i.Id == "qa");
+        Assert.Contains(items, i => i.Id == "map");
+        Assert.Contains(items, i => i.Id == "seasonal");
+        Assert.Contains(items, i => i.Id == "lanlink");
+        Assert.DoesNotContain(items, i => i.Id == "devtools");
+        Assert.DoesNotContain(items, i => i.Id == "achievement");
+        Assert.DoesNotContain(items, i => i.Id == "addserver");
+        Assert.DoesNotContain(items, i => i.Id == "serverpack");
         Assert.DoesNotContain(items, i => i.Id == "toolbox");
         Assert.DoesNotContain(items, i => i.Id == "annual");
         // 全部带分组（四组分区）

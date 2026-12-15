@@ -132,7 +132,7 @@ public class SidebarConfig
 
 /// <summary>
 /// 副标签注册表：按主标签分组。
-/// 游戏页无侧边栏（规格 2.1）；下载 5 项（2.2）；工具箱 18 项（2.3，开发工具拆 4 子项）；设置 8 项（2.4）。
+/// 游戏页无侧边栏（规格 2.1）；下载 5 项（2.2）；工具箱 16 项（2.3，开发工具拆 4 子项；版本列表/版本设置已拆出为游戏页大页入口）；设置 8 项（2.4）。
 /// </summary>
 public static class Sidebar
 {
@@ -145,37 +145,34 @@ public static class Sidebar
         new("resourcepack", "tab.resourcepack", "tex",      3),
         new("modpack",      "lbl.modpack",      "pack",     4),
         new("map",          "tab.map",          "map",      5),
-        new("install",      "tab.install",      "pack",     6),
-        new("shadertoken",  "tool.shadertoken", "token",    7),
-        // 局域网联动（清单 #35 ~ #40）：同 Wi-Fi 下两台启动器互相发现 / 邀请联机
-        new("lanlink",      "tab.lanlink",      "net",      8)
+        new("install",      "tab.install",      "pack",     6)
     };
 
     /// <summary>工具箱页副标签（规格 2.3，种子库已移除并并入存档管理器）。</summary>
     public static IReadOnlyList<SidebarItem> Toolbox { get; } = new List<SidebarItem>
     {
         // 诊断与排障
-        // 使用指南 Q&A（对齐 WPF v2.6+ a6d0ed5）
         new("qa",         "tool.qa",         "recommend", -1, "tool.group.qa"),
+
         new("log",        "tool.log",        "log",       0, "tool.group.diag"),
         new("crash",      "tool.crash",      "bug",       1, "tool.group.diag"),
         new("perf",       "tool.perf",       "perf",      2, "tool.group.diag"),
         new("network",    "tool.network",    "net",       3, "tool.group.diag"),
-        new("datapack",   "tool.datapack",   "dp",        4, "tool.group.diag"),
+        new("datapack",   "tool.datapack",   "dp",        5, "tool.group.diag"),
 
         // 资源与内容
         new("saves",      "tool.saves",      "save",      6, "tool.group.resource"),
         new("backup",     "tool.backup",     "backup",    7, "tool.group.resource"),
-        new("screenshot", "tool.screenshot", "shot",      8, "tool.group.resource"),
-        new("clean",      "tool.clean",      "clean",     9, "tool.group.resource"),
+        new("screenshot", "tool.screenshot", "shot",     8, "tool.group.resource"),
+        new("clean",      "tool.clean",      "clean",    9, "tool.group.resource"),
         new("modpackio",  "tool.modpackio",  "modpack",  10, "tool.group.resource"),
         new("music",      "tool.music",      "music",    11, "tool.group.resource"),
-        new("serverpack", "tool.serverpack", "tex",      12, "tool.group.resource"),
+        new("map",        "tool.map",        "map",      12, "tool.group.resource"),
 
         // 开发工具
-        new("moddev",     "tool.moddev",     "dev",      12, "tool.group.dev"),
-        new("packmaker",  "tool.packmaker",  "dev",      13, "tool.group.dev"),
-        new("nbt",        "tool.nbt",        "dev",      14, "tool.group.dev"),
+        new("moddev",     "tool.moddev",     "dev",      13, "tool.group.dev"),
+        new("packmaker",  "tool.packmaker",  "dev",      14, "tool.group.dev"),
+        new("nbt",        "tool.nbt",        "dev",      15, "tool.group.dev"),
         new("command",    "tool.command",    "dev",      15, "tool.group.dev"),
         new("skin",       "tool.skin",       "skin",     16, "tool.group.dev"),
         new("shortcut",   "tool.shortcut",   "shortcut", 17, "tool.group.dev"),
@@ -183,21 +180,26 @@ public static class Sidebar
         // 其他
         new("afk",        "tool.afk",        "flowchart",18, "tool.group.other"),
         new("aichat",     "tool.aichat",     "ai",       19, "tool.group.other"),
-        new("addserver",  "tool.addserver",  "server",   21, "tool.group.other"),
-        new("achievement", "tool.achievement", "save",    22, "tool.group.other"),
-
-        // 开发工具聚合入口（移除 toolbox/achievement/annual 常驻项）
-        new("devtools",    "tool.devtools",    "dev",      20, "tool.group.dev")
+        new("seasonal",   "tool.seasonal",   "recommend", 20, "tool.group.other"),
+        new("lanlink",    "tool.lanlink",    "link",      21, "tool.group.other")
     };
 
-    /// <summary>
-    /// 设置页副标签：置空。设置不再以侧边栏子页呈现，而是收敛为单 SettingsView
-    /// （左侧分类列表 + 右侧内容区，对应 WPF 的单 SettingsView），分类切换在页内完成。
-    /// </summary>
-    public static IReadOnlyList<SidebarItem> Settings { get; } = new List<SidebarItem>();
+    /// <summary>设置页副标签（规格 2.4）。</summary>
+    public static IReadOnlyList<SidebarItem> Settings { get; } = new List<SidebarItem>
+    {
+        new("general",    "settings.general",    "general",    0),
+        new("launch",     "settings.launch",     "launch",     1),
+        new("download",   "settings.download",   "download",   2),
+        new("recommend",  "settings.recommend",  "recommend",  3),
+        new("account",    "settings.account",    "account",    4),
+        new("music",      "settings.music",      "music",      5),
+        new("ai",         "settings.ai",         "ai",         6),
+        new("appearance", "settings.appearance", "appearance", 7),
+        new("about",      "settings.about",      "about",      8, bottom: true)
+    };
 
-    /// <summary>游戏页无侧边栏（规格 2.1）：默认展示主页（HomeView）全宽内容。</summary>
-    public static IReadOnlyList<SidebarItem> Game { get; } = new List<SidebarItem>();
+    /// <summary>游戏页无侧边栏（规格 2.1）。</summary>
+    public static IReadOnlyList<SidebarItem> Game { get; } = Array.Empty<SidebarItem>();
 
     /// <summary>取某个主标签下的副标签集合。</summary>
     public static IReadOnlyList<SidebarItem> For(MainTabKind kind) => kind switch

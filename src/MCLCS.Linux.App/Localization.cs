@@ -54,6 +54,7 @@ public static class Localization
         ["afk"] = "tool.afk.desc",
         ["aichat"] = "tool.aichat.desc",
         ["qa"] = "tool.qa.desc",
+        ["seasonal"] = "tool.seasonal.desc",
         ["serverpack"] = "tool.serverpack.desc",
         ["addserver"] = "tool.addserver.desc",
         ["achievement"] = "tool.achievement.desc",

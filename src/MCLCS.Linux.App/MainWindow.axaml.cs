@@ -26,6 +26,8 @@ namespace MCLCS.Linux.App;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
+    // 设置页缓存：与 WPF _pages[Settings] 一致，侧栏切换分类时不重建整页（ShowSidebarItem）。
+    private SettingsView? _settingsView;
     private bool _isMax = true;
 
     public MainWindow()
@@ -434,6 +436,9 @@ public partial class MainWindow : Window
             (MainTabKind.Toolbox, "perf") => new PerfView(),
             (MainTabKind.Toolbox, "modpackio") => new ModpackIoView(),
             (MainTabKind.Toolbox, "music") => new MusicView(),
+            (MainTabKind.Toolbox, "map") => new MapView(),
+            (MainTabKind.Toolbox, "seasonal") => new SeasonalHubView(),
+            (MainTabKind.Toolbox, "lanlink") => new LanLinkView(),
             (MainTabKind.Toolbox, "moddev") => new ModDevView(),
             (MainTabKind.Toolbox, "packmaker") => new PackMakerView(),
             (MainTabKind.Toolbox, "command") => new CommandView(),
@@ -443,11 +448,20 @@ public partial class MainWindow : Window
             (MainTabKind.Toolbox, "serverpack") => new ServerPackView(),
             // 年度报告仅在周年日入口可见，保留路由供主页跳转
             (MainTabKind.Toolbox, "annual") => new AnnualReportView(),
-            // 设置：单页（左侧分类列表 + 右侧内容区），对应 WPF 的单 SettingsView
-            (MainTabKind.Settings, _) => new SettingsView(),
+            // 设置：单页（对应 WPF 的单 SettingsView），侧栏项 id 驱动页内分类切换。
+            // 缓存实例，与 WPF _pages[Settings] 一致；ShowSidebarItem 每次同步分类。
+            (MainTabKind.Settings, var sid) => GetSettingsView(sid),
             _ => MakePlaceholder()
         };
         PageRegion.Content = page;
+    }
+
+    /// <summary>取（缓存的）SettingsView 并按侧栏 id 切换到对应分类（对齐 WPF RouteSidebar）。</summary>
+    private SettingsView GetSettingsView(string? id)
+    {
+        _settingsView ??= new SettingsView();
+        _settingsView.ShowSidebarItem(id ?? "general");
+        return _settingsView;
     }
 
     private PlaceholderPage MakePlaceholder()

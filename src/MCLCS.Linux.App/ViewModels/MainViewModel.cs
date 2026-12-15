@@ -323,8 +323,15 @@ public class MainViewModel : ObservableObject
     public double DownloadProgress
     {
         get => _downloadProgress;
-        set => SetField(ref _downloadProgress, value);
+        set
+        {
+            if (SetField(ref _downloadProgress, value))
+                OnPropertyChanged(nameof(IsDownloading));
+        }
     }
+
+    /// <summary>是否有进行中的下载（对齐 WPF StatusBarViewModel.IsDownloading，环形进度仅此时显示）。</summary>
+    public bool IsDownloading => _downloadProgress is > 0 and < 100;
 
     /// <summary>状态栏：网络是否正常（占位，默认正常）。</summary>
     public bool IsNetworkOk => true;
