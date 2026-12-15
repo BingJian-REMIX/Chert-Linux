@@ -159,6 +159,39 @@
 
 ---
 
+## 六之六、动画类与长度比例对齐（像素级动效）
+
+> 尺度：对齐 WPF 动画令牌体系（缓动函数类型 + 时长档位 + 位移长度），此前 Linux 仅 1 缓动 / 3 时长档。提交 `19e1b96`。
+
+### 缓动函数（对齐 WPF Motion.xaml 5 种）
+| WPF | Linux C# 常量 | Linux XAML 资源 |
+|---|---|---|
+| MotionEase = CubicEase Out | MotionEase | MotionEase |
+| MotionEaseInOut = CubicEase InOut | MotionEaseInOut | MotionEaseInOut |
+| MotionEaseSoft = QuadraticEase Out | MotionEaseSoft | MotionEaseSoft |
+| MotionEaseBack = BackEase Out | MotionEaseBack | MotionEaseBack |
+| MotionEaseExpo = QuinticEase Out | MotionEaseExpo | MotionEaseExpo |
+
+### 时长档位：WPF 120/150/180/200/220/240/250/280/380 → Linux 全齐（MotionMicro…MotionStagger）
+
+### 长度比例
+| 动画 | WPF | 修复前 | 修复后 |
+|---|---|---|---|
+| 横向滑动距离 | 32px | 28px | **32px** |
+| 换内容滑动时长/缓动 | 220ms / QuinticOut | 200ms / CubicOut | **220ms / QuinticOut** |
+| 弹窗入场 | 24px / 240ms / QuadOut | 8px / 200ms / Linear | **24px / 240ms / QuadOut** |
+| Toast 入场 | 280ms / QuinticOut | 200ms / Linear | **280ms / QuinticOut** |
+| Reveal 错峰 | 180ms/25ms/12px | 无 | 工具已补（WPF 未调用，不接入切页） |
+
+### 逐元素缓动类
+主标签宽度/Margin/底色、文字/下划线透明度、侧栏宽度、全局卡片、MusicView、Toast/Modal 全部由默认 **Linear** 改为对应 **CubicOut/QuadOut/Expo**。
+
+**保留差异（框架固有 / 风险过高）**：ToggleSwitch 旋钮 22px/150ms 为 Fluent 原生模板动画，强制对齐需整体覆写控件模板、风险高，保留框架默认。
+
+验证：build 0 error；test 98/98；Xvfb 40 页截图成功。
+
+---
+
 ## 七、已知剩余缺口（后续可补）
 
 | 位置 | 缺口 | 备注 |
