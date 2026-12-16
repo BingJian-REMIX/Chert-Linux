@@ -80,9 +80,10 @@
         </Button>
       </Grid>
 
-      <!-- 四色索引贴主标签：重叠 + 展开动画（对齐 WPF MainTabs 几何：选中展开 130 显文字，其余折叠 56 色条，高 30；左压右叠放；200ms 过渡）-->
+      <!-- 四色索引贴主标签：重叠 + 展开动画（对齐 WPF MainTabs 几何：选中展开 130 显文字，其余折叠 56 色条，高 30；左压右叠放）。
+           垂直贴标题栏底部（对齐 WPF bug #5「下移贴标题栏底部、下端直角齐平」），之前 Center+8px 上边距导致偏高、与 body 有缝隙。-->
       <ItemsControl Grid.Column="2" ItemsSource="{Binding TabItems}"
-                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,8,0">
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,8,0">
         <ItemsControl.ItemContainerTheme>
           <ControlTheme TargetType="ContentPresenter">
             <Setter Property="Panel.ZIndex" Value="{Binding ZIndex}"/>
