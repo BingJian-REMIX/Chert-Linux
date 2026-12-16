@@ -86,14 +86,18 @@ public static class OllamaManager
     /// 注意：变量末尾不要带斜杠；可用性随 Ollama 版本与镜像站变化。</summary>
     public static string? MirrorRegistryUrl { get; set; }
 
+    private const string OfficialWindowsInstallerUrl = "https://ollama.com/download/OllamaSetup.exe";
+    private const string OfficialUnixInstallerUrl = "https://ollama.com/install.sh";
+
     /// <summary>安装器地址：Windows 为官方 exe，其它平台为官方安装脚本。</summary>
     public static string InstallerUrl =>
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? "https://ollama.com/download/OllamaSetup.exe"
-            : "https://ollama.com/install.sh";
+            ? OfficialWindowsInstallerUrl
+            : OfficialUnixInstallerUrl;
 
-    /// <summary>安装器镜像地址：非空时，<see cref="InstallAsync"/> 优先用该地址下载安装器（加速国内拉取），
-    /// 失败自动回退官方与 GitHub 代理。留空 = 官方优先。由「设置 → AI 助手 → 本地部署 → 安装器镜像源」写入（默认空）。
+    /// <summary>安装器镜像地址：非空时，<see cref="InstallAsync"/> 用该地址下载安装器（加速国内拉取），
+    /// 顺位在 CNB 镜像（Windows 首选）之后、官方之前；失败自动回退。留空 = 官方兜底。
+    /// 由「设置 → AI 助手 → 本地部署 → 安装器镜像源」写入（默认空）。
     /// 提示：Windows 可用 GitHub 代理（如 https://ghproxy.net/https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe），
     /// 该地址始终重定向到最新版安装器。变量末尾不要带斜杠。</summary>
     public static string? InstallerMirrorUrl { get; set; }
@@ -102,26 +106,33 @@ public static class OllamaManager
     private const string CnbOllamaInstallerUrl = "https://cnb.cool/hex/ollama/-/releases/latest/download/OllamaSetup.exe";
 
     /// <summary>
-    /// 安装器候选地址（按优先级）：用户配置的镜像 → CNB 镜像 → 官方 → GitHub 代理兜底。
-    /// issue #5-①：国内直连 ollama.com 常被 TLS 重置，单源下载直接失败；
-    /// 改为逐个尝试，任一成功即停。GitHub 代理取 ollama/ollama 的 latest 资产，始终是最新版安装器。
+    /// 安装器候选地址（按优先级）：CNB 镜像（首选，仅 Windows）→ 用户配置的镜像 → 官方 → GitHub 代理兜底。
+    /// <para>CNB 镜像只有 Windows 的 OllamaSetup.exe（Linux/macOS 的 install.sh 在该镜像不存在），
+    /// 故 CNB 仅在 Windows 作为首选；Linux/macOS 下用户镜像为首选、官方兜底。</para>
+    /// <para>issue #5-①：国内直连 ollama.com 常被 TLS 重置，单源下载直接失败；
+    /// 改为逐个尝试，任一成功即停。GitHub 代理取 ollama/ollama 的 latest 资产，始终是最新版安装器。</para>
     /// </summary>
-    private static IEnumerable<string> InstallerCandidateUrls()
+    internal static IReadOnlyList<string> InstallerCandidateUrls(bool isWindows, string? userMirror = null)
     {
-        if (!string.IsNullOrWhiteSpace(InstallerMirrorUrl))
-            yield return InstallerMirrorUrl!;
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            yield return CnbOllamaInstallerUrl;   // issue #5-③：默认优先 CNB
-        yield return InstallerUrl;
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        var list = new List<string>();
+        // ★ 首选 CNB（Windows）：规避国内直连 ollama.com 的 TLS 重置；始终指向 latest。
+        if (isWindows) list.Add(CnbOllamaInstallerUrl);
+        // 用户自定义镜像次之（显式配置优先于官方）。
+        if (!string.IsNullOrWhiteSpace(userMirror)) list.Add(userMirror!);
+        list.Add(isWindows ? OfficialWindowsInstallerUrl : OfficialUnixInstallerUrl);
+        if (isWindows)
         {
             // 仅 Windows exe 走 GitHub 代理；install.sh 的 GitHub 路径不同，不混用
             const string gh = "https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe";
-            yield return "https://ghproxy.net/" + gh;
-            yield return "https://mirror.ghproxy.com/" + gh;
-            yield return "https://ghfast.top/" + gh;
+            list.Add("https://ghproxy.net/" + gh);
+            list.Add("https://mirror.ghproxy.com/" + gh);
+            list.Add("https://ghfast.top/" + gh);
         }
+        return list;
     }
+
+    private static IEnumerable<string> InstallerCandidateUrls() =>
+        InstallerCandidateUrls(RuntimeInformation.IsOSPlatform(OSPlatform.Windows), InstallerMirrorUrl);
 
     /// <summary>解析 `ollama --version` 输出中的版本号（如 "ollama version 0.1.2" → "0.1.2"）。</summary>
     public static string? ParseVersion(string? output)
