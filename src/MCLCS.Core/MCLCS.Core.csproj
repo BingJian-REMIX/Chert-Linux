@@ -11,6 +11,8 @@
   <!-- 让单测访问 internal 的纯函数（如 JavaInstaller.OracleDownloadUrl）做不触网验证 -->
   <ItemGroup>
     <InternalsVisibleTo Include="MCLCS.Linux.Tests" />
+    <!-- Ollama Linux 安装包为 tar.zst（zstd）；.NET 无原生 zstd 流，用纯托管实现，跨平台无原生依赖 -->
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.6" />
   </ItemGroup>
 
   <!--

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MCLCS.Core.Utils;
 
 namespace MCLCS.Core.Ai;
 
@@ -14,6 +15,12 @@ public enum OllamaServiceStatus
     Starting = 1,
     Running = 2
 }
+
+/// <summary>Ollama 安装目标平台（用于选择 CNB 镜像资产）。</summary>
+public enum OllamaPlatform { Windows, Linux, MacOS }
+
+/// <summary>Ollama 安装目标架构。</summary>
+public enum OllamaArch { X64, Arm64 }
 
 /// <summary>本地部署可选模型信息。</summary>
 public class LocalModelInfo
@@ -86,53 +93,76 @@ public static class OllamaManager
     /// 注意：变量末尾不要带斜杠；可用性随 Ollama 版本与镜像站变化。</summary>
     public static string? MirrorRegistryUrl { get; set; }
 
+    // ===== 安装器地址：全平台首选 CNB 镜像（ai-models/Ollama/App，实测全平台资产可访问）=====
+    // 该镜像 release 同步自 GitHub ollama/ollama，latest 始终指向最新版，规避国内直连 ollama.com 的 TLS 重置。
+
+    /// <summary>CNB Ollama 镜像 release 下载基址（latest 动态指向最新版）。</summary>
+    internal const string CnbReleaseBase = "https://cnb.cool/ai-models/Ollama/App/-/releases/latest/download/";
+
     private const string OfficialWindowsInstallerUrl = "https://ollama.com/download/OllamaSetup.exe";
     private const string OfficialUnixInstallerUrl = "https://ollama.com/install.sh";
 
-    /// <summary>安装器地址：Windows 为官方 exe，其它平台为官方安装脚本。</summary>
+    /// <summary>
+    /// 各平台<a href="https://cnb.cool/ai-models/Ollama/App/-/releases">CNB 镜像</a>资产文件名。
+    /// Windows 用安装 exe；Linux 用独立二进制包 tar.zst；macOS 用 tgz。
+    /// </summary>
+    internal static string CnbAssetName(OllamaPlatform platform, OllamaArch arch) => platform switch
+    {
+        OllamaPlatform.Windows => "OllamaSetup.exe",
+        OllamaPlatform.Linux => arch == OllamaArch.Arm64 ? "ollama-linux-arm64.tar.zst" : "ollama-linux-amd64.tar.zst",
+        OllamaPlatform.MacOS => arch == OllamaArch.Arm64 ? "ollama-darwin.tgz" : "ollama-darwin.tgz",
+        _ => "OllamaSetup.exe"
+    };
+
+    /// <summary>CNB 首选直链（供展示与单测）。</summary>
+    internal static string CnbInstallerUrl(OllamaPlatform platform, OllamaArch arch) =>
+        CnbReleaseBase + CnbAssetName(platform, arch);
+
+    /// <summary>安装器地址：Windows 为官方 exe，其它平台为官方安装脚本（仅作兜底展示）。</summary>
     public static string InstallerUrl =>
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? OfficialWindowsInstallerUrl
             : OfficialUnixInstallerUrl;
 
-    /// <summary>安装器镜像地址：非空时，<see cref="InstallAsync"/> 用该地址下载安装器（加速国内拉取），
-    /// 顺位在 CNB 镜像（Windows 首选）之后、官方之前；失败自动回退。留空 = 官方兜底。
-    /// 由「设置 → AI 助手 → 本地部署 → 安装器镜像源」写入（默认空）。
-    /// 提示：Windows 可用 GitHub 代理（如 https://ghproxy.net/https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe），
-    /// 该地址始终重定向到最新版安装器。变量末尾不要带斜杠。</summary>
+    /// <summary>安装器镜像地址：非空时插入到 CNB 之后、官方之前，作为额外加速源。
+    /// 由「设置 → AI 助手 → 本地部署 → 安装器镜像源」写入（默认空）。</summary>
     public static string? InstallerMirrorUrl { get; set; }
 
-    /// <summary>CNB 镜像的 Ollama 安装器直链（Windows exe，始终指向 latest）。issue #5-③：默认优先从 CNB 拉取，规避 ollama.com 国内 TLS 问题。</summary>
-    private const string CnbOllamaInstallerUrl = "https://cnb.cool/hex/ollama/-/releases/latest/download/OllamaSetup.exe";
-
     /// <summary>
-    /// 安装器候选地址（按优先级）：CNB 镜像（首选，仅 Windows）→ 用户配置的镜像 → 官方 → GitHub 代理兜底。
-    /// <para>CNB 镜像只有 Windows 的 OllamaSetup.exe（Linux/macOS 的 install.sh 在该镜像不存在），
-    /// 故 CNB 仅在 Windows 作为首选；Linux/macOS 下用户镜像为首选、官方兜底。</para>
-    /// <para>issue #5-①：国内直连 ollama.com 常被 TLS 重置，单源下载直接失败；
-    /// 改为逐个尝试，任一成功即停。GitHub 代理取 ollama/ollama 的 latest 资产，始终是最新版安装器。</para>
+    /// 安装器候选地址（按优先级）：<b>CNB 镜像（全平台首选）</b> → 用户镜像 → 官方 → GitHub 代理兜底。
+    /// <para>CNB 镜像资产按平台不同：Windows=OllamaSetup.exe、Linux=ollama-linux-*.tar.zst、macOS=ollama-darwin.tgz。</para>
+    /// <para>issue #5-①：国内直连 ollama.com 常被 TLS 重置，单源失败；逐个尝试、任一成功即停。</para>
     /// </summary>
-    internal static IReadOnlyList<string> InstallerCandidateUrls(bool isWindows, string? userMirror = null)
+    internal static IReadOnlyList<string> InstallerCandidateUrls(OllamaPlatform platform, OllamaArch arch, string? userMirror = null)
     {
-        var list = new List<string>();
-        // ★ 首选 CNB（Windows）：规避国内直连 ollama.com 的 TLS 重置；始终指向 latest。
-        if (isWindows) list.Add(CnbOllamaInstallerUrl);
-        // 用户自定义镜像次之（显式配置优先于官方）。
-        if (!string.IsNullOrWhiteSpace(userMirror)) list.Add(userMirror!);
-        list.Add(isWindows ? OfficialWindowsInstallerUrl : OfficialUnixInstallerUrl);
-        if (isWindows)
+        var list = new List<string> { CnbInstallerUrl(platform, arch) };   // ★ 首选 CNB（全平台）
+        if (!string.IsNullOrWhiteSpace(userMirror)) list.Add(userMirror!); // 用户自定义镜像次之
+        if (platform == OllamaPlatform.Windows)
         {
-            // 仅 Windows exe 走 GitHub 代理；install.sh 的 GitHub 路径不同，不混用
+            list.Add(OfficialWindowsInstallerUrl);
             const string gh = "https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe";
             list.Add("https://ghproxy.net/" + gh);
             list.Add("https://mirror.ghproxy.com/" + gh);
             list.Add("https://ghfast.top/" + gh);
         }
+        else
+        {
+            list.Add(OfficialUnixInstallerUrl);   // 官方 install.sh 兜底（仍可用时）
+        }
         return list;
     }
 
+    /// <summary>当前运行平台 → Ollama 平台枚举。</summary>
+    internal static OllamaPlatform CurrentPlatform =>
+        OperatingSystem.IsWindows() ? OllamaPlatform.Windows
+        : OperatingSystem.IsMacOS() ? OllamaPlatform.MacOS
+        : OllamaPlatform.Linux;
+
+    internal static OllamaArch CurrentArch =>
+        RuntimeInformation.OSArchitecture == Architecture.Arm64 ? OllamaArch.Arm64 : OllamaArch.X64;
+
     private static IEnumerable<string> InstallerCandidateUrls() =>
-        InstallerCandidateUrls(RuntimeInformation.IsOSPlatform(OSPlatform.Windows), InstallerMirrorUrl);
+        InstallerCandidateUrls(CurrentPlatform, CurrentArch, InstallerMirrorUrl);
 
     /// <summary>解析 `ollama --version` 输出中的版本号（如 "ollama version 0.1.2" → "0.1.2"）。</summary>
     public static string? ParseVersion(string? output)
@@ -147,7 +177,7 @@ public static class OllamaManager
     {
         try
         {
-            var psi = new ProcessStartInfo("ollama", "--version")
+            var psi = new ProcessStartInfo(ResolveOllamaExe(), "--version")
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -223,60 +253,111 @@ public static class OllamaManager
         (await ListInstalledTagsAsync(client)).Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// 安装 Ollama：下载安装器并运行（静默安装），进度回报 0→1。
-    /// <para>issue #5-④：未指定版本的安装包（OllamaSetup.exe 等）默认落在<b>启动器同级目录</b>
-    /// （<c>AppContext.BaseDirectory</c>），方便用户找到/复用；该目录不可写时回落 %TEMP%。
-    /// 安装完成后安装包保留（不删），下次安装可直接复用。</para>
-    /// 取消时终止安装进程。仅 Windows 提供 exe 安装器；其它平台下载脚本后由用户手动执行。
+    /// 安装 Ollama：全平台首选 CNB 镜像下载并本地安装，进度回报 0→1。
+    /// <para>Windows：下载 OllamaSetup.exe 静默安装（/S）。</para>
+    /// <para>Linux：下载 ollama-linux-*.tar.zst，解压独立二进制包到 {downloadDir}/ollama/（bin/ollama），
+    /// 赋执行位；macOS：下载 ollama-darwin.tgz 同样解压到本地目录。解压版由
+    /// <see cref="ResolveOllamaExe"/> 优先命中，无需管理员权限、无需 install.sh。</para>
+    /// <para>issue #5-④：包落在启动器同级目录（<c>AppContext.BaseDirectory</c>），不可写时回落 %TEMP%。</para>
     /// </summary>
     public static async Task InstallAsync(IProgress<double>? progress, CancellationToken ct)
     {
-        var target = Path.Combine(ResolveDownloadDir(), RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? "OllamaSetup.exe" : "install.sh");
-        Process? installer = null;
+        var platform = CurrentPlatform;
+        var arch = CurrentArch;
+        var downloadDir = ResolveDownloadDir();
+        var asset = CnbAssetName(platform, arch);
+        var target = Path.Combine(downloadDir, asset);
+
+        if (platform == OllamaPlatform.Windows)
+        {
+            // Windows：下载 exe 并静默安装
+            Process? installer = null;
+            try
+            {
+                await DownloadFileAsync(InstallerCandidateUrls(), target, new Progress<double>(p => progress?.Report(p * 0.95)), ct);
+                progress?.Report(0.96);
+                installer = Process.Start(new ProcessStartInfo(target, "/S") { UseShellExecute = true, CreateNoWindow = false });
+                if (installer is null) throw new InvalidOperationException("无法启动 Ollama 安装程序");
+                using (ct.Register(() => { try { installer.Kill(); } catch { } }))
+                    await installer.WaitForExitAsync(ct);
+                progress?.Report(1.0);
+            }
+            finally
+            {
+                try { installer?.Kill(); } catch { }
+                try { if (File.Exists(target) && new FileInfo(target).Length == 0) File.Delete(target); } catch { }
+            }
+            return;
+        }
+
+        // Linux / macOS：下载压缩独立包 → 解压到本地目录 → 赋执行位
         try
         {
-            await DownloadFileAsync(InstallerCandidateUrls(), target, new Progress<double>(p => progress?.Report(p * 0.95)), ct);
-            progress?.Report(0.96);
+            await DownloadFileAsync(InstallerCandidateUrls(), target, new Progress<double>(p => progress?.Report(p * 0.9)), ct);
+            progress?.Report(0.92);
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                var psi = new ProcessStartInfo(target, "/S")
-                {
-                    UseShellExecute = true,
-                    CreateNoWindow = false
-                };
-                installer = Process.Start(psi);
-            }
+            var installRoot = Path.Combine(downloadDir, "ollama");
+            var staging = Path.Combine(downloadDir, "ollama.staging");
+            if (Directory.Exists(staging)) Directory.Delete(staging, true);
+            Directory.CreateDirectory(staging);
+
+            if (platform == OllamaPlatform.Linux && asset.EndsWith(".tar.zst", StringComparison.OrdinalIgnoreCase))
+                Untar.ExtractZstdToDirectory(target, staging);
+            else if (asset.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase) || asset.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
+                Untar.ExtractToDirectory(target, staging);
             else
-            {
-                // 非 Windows：赋予执行权限并运行官方安装脚本
-                try { Process.Start("chmod", $"+x {target}")?.WaitForExit(); } catch { }
-                installer = Process.Start("/bin/sh", target);
-            }
+                throw new InvalidDataException($"不支持的 Ollama 安装包格式：{asset}");
 
-            if (installer is null)
-                throw new InvalidOperationException("无法启动 Ollama 安装程序");
+            // 原子替换：旧目录改名 .old，新目录就位后再删旧（失败回滚）
+            var backup = installRoot + ".old";
+            var hadOld = Directory.Exists(installRoot);
+            if (Directory.Exists(backup)) Directory.Delete(backup, true);
+            if (hadOld) Directory.Move(installRoot, backup);
+            try { Directory.Move(staging, installRoot); }
+            catch { if (hadOld && !Directory.Exists(installRoot) && Directory.Exists(backup)) Directory.Move(backup, installRoot); throw; }
+            if (hadOld && Directory.Exists(backup)) Directory.Delete(backup, true);
 
-            using (ct.Register(() =>
-            {
-                try { installer.Kill(); } catch { }
-            }))
-            {
-                await installer.WaitForExitAsync(ct);
-            }
+            // 给所有可执行文件补执行位（bin/ollama 等）
+            TryChmodExecutables(installRoot);
             progress?.Report(1.0);
         }
         finally
         {
-            try { installer?.Kill(); } catch { }
-            // 安装包保留在启动器同级目录（issue #5-④），不再清理；仅清理未下完的残留
-            try
-            {
-                if (File.Exists(target) && new FileInfo(target).Length == 0) File.Delete(target);
-            }
-            catch { }
+            // 压缩包保留（可复用/排查）；仅清理未下完的残留
+            try { if (File.Exists(target) && new FileInfo(target).Length == 0) File.Delete(target); } catch { }
         }
+    }
+
+    /// <summary>解析可用的 ollama 可执行文件：优先 CNB 解压到本地的 bin/ollama，其次 PATH 上的 ollama。</summary>
+    internal static string ResolveOllamaExe()
+    {
+        try
+        {
+            var local = Path.Combine(ResolveDownloadDir(), "ollama", "bin",
+                OperatingSystem.IsWindows() ? "ollama.exe" : "ollama");
+            if (File.Exists(local)) return local;
+        }
+        catch { }
+        return "ollama";   // 回退 PATH（系统已安装的情况）
+    }
+
+    /// <summary>给目录下的文件补执行位（Unix）。解压出的 tar 默认不保留 +x。</summary>
+    private static void TryChmodExecutables(string dir)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var mode = File.GetUnixFileMode(f);
+                    File.SetUnixFileMode(f, mode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+                }
+                catch { }
+            }
+        }
+        catch { }
     }
 
     /// <summary>未指定版本内容的默认落盘目录：启动器同级目录，不可写时回落 %TEMP%。</summary>
@@ -303,7 +384,7 @@ public static class OllamaManager
     /// </summary>
     public static async Task PullModelAsync(string tag, IProgress<double>? progress, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo("ollama", $"pull {tag}")
+        var psi = new ProcessStartInfo(ResolveOllamaExe(), $"pull {tag}")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -371,7 +452,7 @@ public static class OllamaManager
     {
         try
         {
-            var psi = new ProcessStartInfo("ollama", "serve")
+            var psi = new ProcessStartInfo(ResolveOllamaExe(), "serve")
             {
                 RedirectStandardOutput = true,
                 UseShellExecute = false,
