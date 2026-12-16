@@ -7,7 +7,7 @@ namespace MCLCS.Core.Launcher;
 /// <summary>可选的 Java 发行商（用于自动安装）。</summary>
 public enum JavaVendor
 {
-    /// <summary>自动：先 Temurin，失败再尝试 Oracle（Windows）。</summary>
+    /// <summary>自动：先 Temurin，失败再尝试 Oracle（全平台）。</summary>
     Auto,
 
     /// <summary>仅 Eclipse Temurin。</summary>
@@ -52,10 +52,11 @@ public static class JavaInstaller
         logger?.Log($"未找到 Java ≥ {minMajor}，尝试自动安装（首选：{preferred}）…");
 
         // 按首选顺序尝试：Auto => Temurin 优先，再 Oracle；Oracle => 反之；Temurin => 仅 Temurin
+        // Oracle 现已支持全平台（Windows ZIP / Linux·macOS tar.gz），不再用 Windows 守卫拦截回退。
         JavaInfo? result = null;
         if (preferred != JavaVendor.Oracle)
             result ??= await TryInstall(() => InstallTemurinAsync(minMajor, gameRoot, downloader, logger, ct), logger);
-        if (result is null && preferred != JavaVendor.Temurin && OperatingSystem.IsWindows())
+        if (result is null && preferred != JavaVendor.Temurin)
             result ??= await TryInstall(() => InstallOracleAsync(minMajor, gameRoot, downloader, logger, ct), logger);
         return result;
     }
@@ -110,8 +111,8 @@ public static class JavaInstaller
     }
 
     /// <summary>
-    /// 安装 Oracle JDK（仅 Windows x64 直链 ZIP；Linux/macOS 为 tar.gz，net6 无原生解包，故跳过）。
-    /// Oracle 自 JDK 17/21 起 GA 直链对所有人免费，无需登录。
+    /// 安装 Oracle JDK（全平台）：Windows 用 ZIP、Linux/macOS 用 tar.gz。
+    /// Oracle 自 JDK 17/21 起 GA 直链对所有人免费，无需登录；latest 直链随更新保持可用。
     /// </summary>
     public static async Task<JavaInfo?> InstallOracleAsync(int major,
         string gameRoot,
@@ -119,42 +120,80 @@ public static class JavaInstaller
         ILogger? logger = null,
         CancellationToken ct = default)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            logger?.Log("Oracle 自动安装仅支持 Windows（需 ZIP 包），跳过。");
-            return null;
-        }
-
+        var isWindows = OperatingSystem.IsWindows();
+        var platform = isWindows ? "windows" : (OperatingSystem.IsMacOS() ? "macos" : "linux");
         var arch = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "aarch64" : "x64";
-        var url = $"https://download.oracle.com/java/{major}/latest/jdk-{major}_windows-{arch}_bin.zip";
+        var ext = isWindows ? "zip" : "tar.gz";
+        var url = OracleDownloadUrl(major, platform, arch);
 
         var runtimeDir = Path.Combine(gameRoot, "runtime");
         Directory.CreateDirectory(runtimeDir);
-        var zipPath = Path.Combine(runtimeDir, $"oracle-{major}.zip");
+        var archivePath = Path.Combine(runtimeDir, $"oracle-{major}.{ext}");
 
         logger?.Log($"下载 Oracle JDK {major} 自 {url}");
-        await downloader.DownloadAsync(new DownloadItem(new[] { url }, zipPath), null, ct);
-
-        if (!HashUtil.IsZip(zipPath))
-            throw new InvalidDataException("下载的 Oracle JDK 不是有效的 ZIP 文件");
+        await downloader.DownloadAsync(new DownloadItem(new[] { url }, archivePath), null, ct);
 
         var extractDir = Path.Combine(runtimeDir, $"jdk-oracle-{major}");
         var staging = Path.Combine(runtimeDir, $"jdk-oracle-{major}.staging");
         if (Directory.Exists(staging)) Directory.Delete(staging, true);
-        Unzip.ExtractToDirectory(zipPath, staging);
-        File.Delete(zipPath);
+
+        if (isWindows)
+        {
+            if (!HashUtil.IsZip(archivePath))
+                throw new InvalidDataException("下载的 Oracle JDK 不是有效的 ZIP 文件");
+            Unzip.ExtractToDirectory(archivePath, staging);
+        }
+        else
+        {
+            // tar.gz 头部是两个字节 1F 8B（GZip magic）；此处只做基础校验，
+            // 真正的完整性由 TarReader 解析时保证（损坏会抛异常，被 TryInstall 捕获）。
+            if (!IsGzip(archivePath))
+                throw new InvalidDataException("下载的 Oracle JDK 不是有效的 tar.gz 文件");
+            Untar.ExtractToDirectory(archivePath, staging);
+        }
+        File.Delete(archivePath);
         ReplaceDirectory(staging, extractDir);
 
         FlattenSingleTopFolder(extractDir);
 
-        var javaExe = Path.Combine(extractDir, "bin", "java.exe");
+        var javaExeName = isWindows ? "java.exe" : "java";
+        var javaExe = Path.Combine(extractDir, "bin", javaExeName);
         if (!File.Exists(javaExe))
-            throw new FileNotFoundException("解压后未找到 java.exe", javaExe);
+            throw new FileNotFoundException($"解压后未找到 {javaExeName}", javaExe);
+
+        // Unix tar.gz 解出的 java 默认无可执行位，显式补上（chmod +x）。
+        if (!isWindows) TrySetExecutable(javaExe);
 
         var (majorVer, raw) = await JavaDetector.QueryVersionAsync(javaExe);
         logger?.Log($"Oracle JDK 安装完成：{raw} @ {javaExe}");
 
         return new JavaInfo { JavaExe = javaExe, MajorVersion = majorVer, RawVersion = raw };
+    }
+
+    /// <summary>构造 Oracle GA latest 直链（供安装与单测共用）。</summary>
+    internal static string OracleDownloadUrl(int major, string platform, string arch) =>
+        $"https://download.oracle.com/java/{major}/latest/jdk-{major}_{platform}-{arch}_bin.{(platform == "windows" ? "zip" : "tar.gz")}";
+
+    private static bool IsGzip(string path)
+    {
+        try
+        {
+            using var fs = File.OpenRead(path);
+            return fs.Length >= 2 && fs.ReadByte() == 0x1F && fs.ReadByte() == 0x8B;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>给 Unix 可执行文件补执行位（ File.SetUnixFileMode 在 Windows 会抛，故守卫）。</summary>
+    private static void TrySetExecutable(string path)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            var mode = File.GetUnixFileMode(path);
+            File.SetUnixFileMode(path, mode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+        }
+        catch { /* 某些文件系统不支持权限位，忽略；后续 QueryVersion 会验证可执行性 */ }
     }
 
     /// <summary>

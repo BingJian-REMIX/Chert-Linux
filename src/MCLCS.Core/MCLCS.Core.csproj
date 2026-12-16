@@ -8,6 +8,11 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
+  <!-- 让单测访问 internal 的纯函数（如 JavaInstaller.OracleDownloadUrl）做不触网验证 -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="MCLCS.Linux.Tests" />
+  </ItemGroup>
+
   <!--
     机密值「构建时注入」：CurseForge API Key 等不入库的值放仓库根的
     Directory.Build.user.props（该文件已被 .gitignore 忽略，不会进 git）。
